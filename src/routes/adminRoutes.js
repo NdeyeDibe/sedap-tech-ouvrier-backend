@@ -33,6 +33,9 @@ const { corrigerVente, supprimerVente } = require("../controllers/adminVentesCon
 const {
   corrigerReception,
   corrigerAutreProduit,
+  deplacerReception,
+  supprimerReception,
+  supprimerAutreProduit,
 } = require("../controllers/adminReceptionsController");
 const {
   listeClients,
@@ -258,7 +261,14 @@ router.delete("/ventes/:id", supprimerVente);
 // l'ambiguïté, comme côté propriétaire (/receptions/autre/:id/prix).
 // Déclarée avant l'autre pour que « autre » ne soit jamais pris pour un id.
 router.patch("/receptions/autre/:id", corrigerAutreProduit);
+// Ranger une réception sous un autre produit de la même catégorie :
+// l'aliment croissance enregistré en démarrage (relevé le 25 nov. 2026).
+router.patch("/receptions/:id/produit", deplacerReception);
 router.patch("/receptions/:id", corrigerReception);
+// Supprimer une réception qui n'aurait jamais dû exister. Même ordre :
+// « autre » d'abord, pour qu'il ne soit jamais pris pour un identifiant.
+router.delete("/receptions/autre/:id", supprimerAutreProduit);
+router.delete("/receptions/:id", supprimerReception);
 
 // ------------------------------------------------------ comptes bloqués
 // Trois mauvais PIN et le compte se verrouille : SEDAP le rouvre d'ici.

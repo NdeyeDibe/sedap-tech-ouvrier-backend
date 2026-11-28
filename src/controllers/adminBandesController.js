@@ -422,10 +422,16 @@ async function detailBandeAdmin(req, res) {
         // produit » hériterait des flacons et des doses d'un vaccin.
         `SELECT r.origine, r.id, r.poste, r.nom, r.unite, r.quantite, r.prix_unitaire,
                 r.provenance, r.date_reception, r.source, r.photo_url,
-                sr.unites_recues, sr.doses_par_unite
+                sr.unites_recues, sr.doses_par_unite,
+                -- La catégorie et la variété du produit : c'est ce qui
+                -- permet à l'écran de proposer de ranger la réception
+                -- sous une autre variété de la même catégorie (aliment
+                -- croissance saisi en démarrage, relevé le 25 nov. 2026).
+                sp.produit_id, sp.variante_id
            FROM receptions_ferme r
            LEFT JOIN stock_receptions sr
                   ON sr.id = r.id AND r.origine = 'produit'
+           LEFT JOIN stock_produits sp ON sp.id = sr.stock_produit_id
           WHERE r.bande_id = $1 AND r.origine IN ('produit', 'autre')
           ORDER BY r.date_reception DESC`,
         [bandeId]
@@ -655,6 +661,8 @@ async function detailBandeAdmin(req, res) {
         // Nuls partout ailleurs, où l'unité achetée est l'unité stockée.
         unitesRecues: r.unites_recues === null ? null : Number(r.unites_recues),
         dosesParUnite: r.doses_par_unite === null ? null : Number(r.doses_par_unite),
+        produitId: r.produit_id ?? null,
+        varianteId: r.variante_id ?? null,
         // Qui a payé : l'ouvrier saisit son prix, le propriétaire chiffre
         // la sienne plus tard depuis son écran Réceptions.
         payePar: r.source,
