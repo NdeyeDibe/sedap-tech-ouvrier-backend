@@ -1,5 +1,6 @@
 const pool = require("../db/pool");
 const { parAdmin, differences } = require("../services/journal");
+const { ACTIONS_VISIBLES } = require("../utils/corrections");
 const { joursDeLaBande } = require("../services/joursSaisie");
 const {
   REQUETE_PROGRAMME,
@@ -21,13 +22,68 @@ const JOURS_HISTORIQUE = 60;
 const JOUR_VENTE = 25;
 
 // Sur quoi porte une entrée du journal, pour l'écran.
+//
+// Les clés doivent couvrir ACTIONS_VISIBLES : une action absente d'ici
+// s'affiche sans type, une action absente de LÀ-BAS ne s'affiche pas du
+// tout. Les deux listes avaient divergé — la journée ajoutée par SEDAP et
+// les réceptions déplacées ou supprimées n'apparaissaient nulle part dans
+// le journal de la bande (relevé le 28 nov. 2026).
 const TYPE_CORRECTION = {
   bande_corrigee: "bande",
   saisie_corrigee: "saisie",
+  saisie_ajoutee: "saisie_ajoutee",
   vente_corrigee: "vente",
   vente_supprimee_admin: "vente_supprimee",
   reception_corrigee: "reception",
+  reception_deplacee: "reception_deplacee",
+  reception_supprimee: "reception_supprimee",
 };
+
+/**
+ * Ce que l'écran montre comme « avant → après » pour une entrée du journal.
+ *
+ * La plupart des actions écrivent un bloc `champs` tout prêt. Deux n'en
+ * ont pas, parce qu'elles ne modifient aucun champ : déplacer une
+ * réception d'un produit à l'autre, et en supprimer une. Sans cette
+ * traduction elles s'afficheraient comme une correction vide, c'est-à-dire
+ * comme rien du tout.
+ */
+function champsDuJournal(c) {
+  const d = c.details ?? {};
+
+  if (c.action === "reception_deplacee") {
+    return [
+      {
+        cle: "produit",
+        libelle: `Produit · ${d.quantite ?? ""} ${d.unite ?? ""}`.trim(),
+        avant: d.de ?? null,
+        apres: d.vers ?? null,
+      },
+    ];
+  }
+
+  if (c.action === "reception_supprimee") {
+    const s = d.supprimee ?? {};
+    return [
+      {
+        cle: "reception",
+        libelle: d.produit ?? "Réception",
+        avant:
+          s.quantiteRecue == null
+            ? "Réception"
+            : `${s.quantiteRecue} ${s.unite ?? ""}`.trim(),
+        apres: "Supprimée",
+      },
+    ];
+  }
+
+  return Object.entries(d.champs ?? {}).map(([colonne, v]) => ({
+    cle: colonne,
+    libelle: v.libelle ?? colonne,
+    avant: v.avant,
+    apres: v.apres,
+  }));
+}
 
 // Une date PostgreSQL en AAAA-MM-JJ, sans décalage de fuseau.
 function jourISO(valeur) {
@@ -444,12 +500,10 @@ async function detailBandeAdmin(req, res) {
            FROM journal_activite j
            LEFT JOIN admins a ON a.id = j.acteur_id AND j.acteur_type = 'admin'
           WHERE j.bande_id = $1
-            AND j.action IN ('bande_corrigee', 'saisie_corrigee',
-                             'vente_corrigee', 'vente_supprimee_admin',
-                             'reception_corrigee')
+            AND j.action = ANY($2)
           ORDER BY j.cree_le DESC
           LIMIT 50`,
-        [bandeId]
+        [bandeId, ACTIONS_VISIBLES]
       ),
       // Le bilan chiffré, pris tel quel dans `bilans_bandes` — la même vue
       // que l'écran Finances du propriétaire. Le refaire ici ferait courir
@@ -684,12 +738,7 @@ async function detailBandeAdmin(req, res) {
         date: c.details?.date ?? null,
         par: [c.admin_prenom, c.admin_nom].filter(Boolean).join(" ") || "SEDAP",
         motif: c.details?.motif ?? null,
-        champs: Object.entries(c.details?.champs ?? {}).map(([colonne, v]) => ({
-          cle: colonne,
-          libelle: v.libelle ?? colonne,
-          avant: v.avant,
-          apres: v.apres,
-        })),
+        champs: champsDuJournal(c),
       })),
     });
   } catch (erreur) {

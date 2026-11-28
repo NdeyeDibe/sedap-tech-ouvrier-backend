@@ -22,6 +22,13 @@ const ACTIONS_VISIBLES = [
   "vente_corrigee",
   "vente_supprimee_admin",
   "reception_corrigee",
+  // Une réception rangée sous un autre produit — l'aliment croissance
+  // enregistré en démarrage — ou effacée parce qu'elle n'aurait jamais dû
+  // exister. Les deux déplacent du stock et changent les dépenses de la
+  // bande : les cacher au propriétaire serait lui faire découvrir un
+  // chiffre modifié sans explication.
+  "reception_deplacee",
+  "reception_supprimee",
 ];
 
 function jourCourt(valeur) {
@@ -49,6 +56,14 @@ function surQuoi(ligne) {
       return "Vente supprimée";
     case "reception_corrigee":
       return ligne.details?.produit ? `Réception · ${ligne.details.produit}` : "Réception de stock";
+    case "reception_deplacee":
+      return ligne.details?.de && ligne.details?.vers
+        ? `Réception rangée en ${ligne.details.vers}`
+        : "Réception rangée ailleurs";
+    case "reception_supprimee":
+      return ligne.details?.produit
+        ? `Réception supprimée · ${ligne.details.produit}`
+        : "Réception supprimée";
     default:
       return "Chiffres de la bande";
   }
@@ -78,6 +93,44 @@ function correctionLisible(ligne) {
       quoi: surQuoi(ligne),
       motif: details.motif ?? null,
       champs: [{ libelle: "Vente retirée", avant: quoi || "vente", apres: null }],
+    };
+  }
+
+  // Même cas pour le stock : déplacer une réception d'un produit à
+  // l'autre, ou l'effacer, ne modifie aucun champ. Sans ces deux formes,
+  // le propriétaire verrait une correction vide là où son stock et ses
+  // dépenses ont bougé.
+  if (ligne.action === "reception_deplacee") {
+    const quantite = [details.quantite, details.unite].filter(Boolean).join(" ");
+    return {
+      date: ligne.cree_le,
+      quoi: surQuoi(ligne),
+      motif: details.motif ?? null,
+      champs: [
+        {
+          libelle: quantite ? `Produit · ${quantite}` : "Produit",
+          avant: details.de ?? null,
+          apres: details.vers ?? null,
+        },
+      ],
+    };
+  }
+
+  if (ligne.action === "reception_supprimee") {
+    const s = details.supprimee ?? {};
+    const quantite =
+      s.quantiteRecue == null ? null : [s.quantiteRecue, s.unite].filter(Boolean).join(" ");
+    return {
+      date: ligne.cree_le,
+      quoi: surQuoi(ligne),
+      motif: details.motif ?? null,
+      champs: [
+        {
+          libelle: "Réception retirée",
+          avant: quantite ?? details.produit ?? "réception",
+          apres: null,
+        },
+      ],
     };
   }
 
