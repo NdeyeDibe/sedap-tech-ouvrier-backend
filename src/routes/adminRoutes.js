@@ -63,6 +63,7 @@ const {
   rapportMensuel,
   rapportAnnuel,
 } = require("../controllers/adminRapportsController");
+const { comparaisonBandes } = require("../controllers/adminComparaisonController");
 const {
   detailFerme,
   ajouterPoulailler,
@@ -178,6 +179,9 @@ router.post("/clients/:id/renvoyer-lien", renvoyerLien);
 // chiffres sortent de bilans_bandes et de utils/finances.js — ceux-là
 // mêmes qui alimentent les bilans du propriétaire.
 router.get("/rapports/par-ferme", rapportParFerme);
+// Comparer les bandes d'une ferme entre elles, toutes années confondues :
+// les bilans disent ce qu'une bande a donné, celui-ci dit pourquoi.
+router.get("/rapports/fermes/:fermeId/comparaison", comparaisonBandes);
 router.get("/rapports/mensuel", rapportMensuel);
 router.get("/rapports/annuel", rapportAnnuel);
 
