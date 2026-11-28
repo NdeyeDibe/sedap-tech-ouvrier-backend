@@ -176,12 +176,21 @@ const REQUETE_STOCK = `
    -- L'aliment dans l'ordre de l'élevage, pas dans l'ordre alphabétique :
    -- « Croissance, Démarrage, Finition » se lit comme une erreur de tri.
    -- Les autres catégories restent alphabétiques, faute d'ordre naturel.
+   -- Les désinfectants du plus courant au plus rare, « Autre » en
+   -- dernier : par ordre alphabétique, l'exception arrivait en tête.
    ORDER BY produit_id,
             CASE variante_id
-              WHEN 'demarrage'  THEN 1
-              WHEN 'croissance' THEN 2
-              WHEN 'finition'   THEN 3
-              ELSE 4
+              WHEN 'demarrage'      THEN 1
+              WHEN 'croissance'     THEN 2
+              WHEN 'finition'       THEN 3
+              WHEN 'detergent'      THEN 1
+              WHEN 'javel'          THEN 2
+              WHEN 'chaux_vrac'     THEN 3
+              WHEN 'chaux_seau'     THEN 4
+              WHEN 'virunet_pot'    THEN 5
+              WHEN 'virunet_sachet' THEN 6
+              WHEN 'autre'          THEN 7
+              ELSE 8
             END,
             variante_id
 `;

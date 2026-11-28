@@ -24,6 +24,17 @@ const CATALOGUE_STOCK_INITIAL = [
   { produitId: "vaccin", varianteId: "h120", nom: "H120", unite: "doses" },
   { produitId: "vaccin", varianteId: "gumboro_ibdl", nom: "Gumboro IBDL", unite: "doses" },
   { produitId: "vaccin", varianteId: "lasota", nom: "Lasota", unite: "doses" },
+  // Désinfectants — demande Mengué, 28 nov. 2026. Ils étaient saisis en
+  // « autre produit », donc sans photo, sans unité fixe et sans
+  // regroupement : impossible de savoir ce qu'il restait de chaux d'une
+  // ferme à l'autre.
+  { produitId: "desinfectant", varianteId: "detergent", nom: "Détergent", unite: "bouteilles" },
+  { produitId: "desinfectant", varianteId: "javel", nom: "Eau de javel", unite: "bouteilles" },
+  { produitId: "desinfectant", varianteId: "chaux_vrac", nom: "Chaux vive en vrac", unite: "kg" },
+  { produitId: "desinfectant", varianteId: "chaux_seau", nom: "Chaux vive, seau 10 kg", unite: "seaux" },
+  { produitId: "desinfectant", varianteId: "virunet_pot", nom: "Virunet pot 1 kg", unite: "unités" },
+  { produitId: "desinfectant", varianteId: "virunet_sachet", nom: "Virunet sachet 50 g", unite: "unités" },
+  { produitId: "desinfectant", varianteId: "autre", nom: "Autre désinfectant", unite: "unités" },
 ];
 
 // Crée les lignes manquantes seulement : rejouable sans risque sur un
