@@ -173,7 +173,17 @@ const REQUETE_STOCK = `
   SELECT produit_id, variante_id, nom, unite, quantite
     FROM stock_produits
    WHERE poulailler_id = $1 AND quantite > 0
-   ORDER BY produit_id, variante_id
+   -- L'aliment dans l'ordre de l'élevage, pas dans l'ordre alphabétique :
+   -- « Croissance, Démarrage, Finition » se lit comme une erreur de tri.
+   -- Les autres catégories restent alphabétiques, faute d'ordre naturel.
+   ORDER BY produit_id,
+            CASE variante_id
+              WHEN 'demarrage'  THEN 1
+              WHEN 'croissance' THEN 2
+              WHEN 'finition'   THEN 3
+              ELSE 4
+            END,
+            variante_id
 `;
 
 // Ce que SEDAP a corrigé sur la bande, avec l'ancienne et la nouvelle
