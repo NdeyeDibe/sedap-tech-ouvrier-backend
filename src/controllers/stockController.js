@@ -2,6 +2,7 @@
 // (déjà initialisé à l'inscription, voir authController.js ->
 // seedStockInitial) et les réceptions de stock.
 const pool = require("../db/pool");
+const { uniteAutreLisible } = require("../utils/nomsStock");
 const { obtenirPoulaillerOuvrier } = require("../utils/poulailler");
 const { flaconsParFormat } = require("../services/flacons");
 
@@ -160,7 +161,12 @@ async function listerAutresProduits(req, res) {
       "SELECT * FROM stock_autres_produits WHERE poulailler_id = $1 ORDER BY date_reception DESC",
       [poulaillerId]
     );
-    res.json(resultat.rows);
+    // L'unité est stockée en code — « l » — et lue en toutes lettres —
+    // « L ». Traduite ici, l'écran du responsable, celui du propriétaire
+    // et celui de SEDAP affichent forcément le même mot.
+    res.json(
+      resultat.rows.map((p) => ({ ...p, unite: uniteAutreLisible(p.unite) }))
+    );
   } catch (erreur) {
     console.error("Erreur liste autres produits :", erreur);
     res.status(500).json({ erreur: "Erreur serveur." });
@@ -182,8 +188,15 @@ async function listerAutresProduits(req, res) {
 // serait impossible à identifier et personne ne pourrait la rattraper.
 // La base porte la même règle (contrainte autre_nom_ou_photo), celle-ci
 // n'est là que pour rendre le message compréhensible.
+// Les unités proposées au responsable pour un produit hors catalogue.
+// Volontairement courtes et concrètes : il lit l'étiquette du bidon qu'il
+// tient en main, il ne traduit pas. « unite » reste le repli pour ce qui
+// se compte sans se mesurer.
+const UNITES_AUTRE = ["ml", "l", "kg", "g", "sachet", "unite"];
+
 async function ajouterAutreProduit(req, res) {
   const { quantite } = req.body;
+  const unite = UNITES_AUTRE.includes(req.body.unite) ? req.body.unite : null;
   const source = req.body.source === "proprietaire" ? "proprietaire" : "ouvrier";
   const prixUnitaire = req.body.prixUnitaire;
   const nom = typeof req.body.nom === "string" && req.body.nom.trim() !== ""
@@ -221,9 +234,12 @@ async function ajouterAutreProduit(req, res) {
     // consommé et tombait à 0 quand il était épuisé.
     const resultat = await pool.query(
       `INSERT INTO stock_autres_produits
-         (poulailler_id, nom, photo_url, quantite, quantite_recue, prix_unitaire, source)
-       VALUES ($1, $2, $3, $4, $4, $5, $6) RETURNING *`,
-      [poulaillerId, nom, photoUrl, quantite, source === "proprietaire" ? null : prixUnitaire, source]
+         (poulailler_id, nom, photo_url, quantite, quantite_recue, prix_unitaire, source, unite)
+       VALUES ($1, $2, $3, $4, $4, $5, $6, $7) RETURNING *`,
+      [
+        poulaillerId, nom, photoUrl, quantite,
+        source === "proprietaire" ? null : prixUnitaire, source, unite,
+      ]
     );
     res.status(201).json(resultat.rows[0]);
   } catch (erreur) {
@@ -232,4 +248,10 @@ async function ajouterAutreProduit(req, res) {
   }
 }
 
-module.exports = { listerStock, recevoirStock, listerAutresProduits, ajouterAutreProduit };
+module.exports = {
+  listerStock,
+  recevoirStock,
+  listerAutresProduits,
+  ajouterAutreProduit,
+  UNITES_AUTRE,
+};

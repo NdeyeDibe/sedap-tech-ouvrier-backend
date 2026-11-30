@@ -1,6 +1,6 @@
 const pool = require("../db/pool");
+const { NOMS_AMBIGUS } = require("../utils/nomsStock");
 const { parProprietaire } = require("../services/journal");
-const { CATALOGUE_STOCK_INITIAL } = require("../utils/stockInitial");
 
 // Réceptions de stock vues par le propriétaire.
 //
@@ -40,25 +40,6 @@ const enSacs = (ligne) => ligne.origine === "produit" && ligne.poste === "alimen
 // dépense serait multipliée par mille.
 const dosesParFlacon = (ligne) =>
   ligne.origine === "produit" && ligne.doses_par_unite ? Number(ligne.doses_par_unite) : null;
-
-// Les noms de conditionnement qui existent sous PLUSIEURS familles.
-// Dans le catalogue, « Pot 1 kg » et « Sachet 100 g » sont à la fois des
-// vitamines et de l'antistress : affichés seuls, le propriétaire ne peut
-// pas savoir ce qu'il chiffre (signalé par Ndeye, 29 oct. 2026).
-//
-// Calculé depuis le catalogue plutôt qu'écrit en dur : le jour où SEDAP
-// ajoute un « Pot 1 kg » sous une troisième famille, ou renomme une
-// variante, la règle suit toute seule.
-const NOMS_AMBIGUS = new Set(
-  Object.entries(
-    CATALOGUE_STOCK_INITIAL.reduce((parNom, p) => {
-      (parNom[p.nom] ??= new Set()).add(p.produitId);
-      return parNom;
-    }, {})
-  )
-    .filter(([, familles]) => familles.size > 1)
-    .map(([nom]) => nom)
-);
 
 /**
  * Le nom tel que le propriétaire doit le lire.

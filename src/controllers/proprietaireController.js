@@ -1,4 +1,5 @@
 const pool = require("../db/pool");
+const { nomStockAffiche } = require("../utils/nomsStock");
 const { correctionLisible, ACTIONS_VISIBLES } = require("../utils/corrections");
 const { joursDeLaBande } = require("../services/joursSaisie");
 const {
@@ -370,7 +371,10 @@ async function detailPoulailler(req, res) {
       stock: stock.rows.map((p) => ({
         produit: p.produit_id,
         variante: p.variante_id,
-        nom: p.nom,
+        // Hors de son groupe, « Sachet 100 g » ne dit pas s'il s'agit de
+        // vitamines ou d'antistress : la famille est ajoutée quand, et
+        // seulement quand, le nom existe sous plusieurs d'entre elles.
+        nom: nomStockAffiche(p.produit_id, p.nom),
         unite: p.unite,
         quantite: Number(p.quantite),
       })),
