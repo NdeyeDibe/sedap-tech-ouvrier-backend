@@ -483,11 +483,17 @@ async function detailBandeAdmin(req, res) {
                 -- permet à l'écran de proposer de ranger la réception
                 -- sous une autre variété de la même catégorie (aliment
                 -- croissance saisi en démarrage, relevé le 25 nov. 2026).
-                sp.produit_id, sp.variante_id
+                sp.produit_id, sp.variante_id,
+                -- Le code brut de l'unité et la contenance d'un « autre
+                -- produit » : la vue en compose le libellé, l'écran de
+                -- correction a besoin des valeurs pour les modifier.
+                sap.unite AS unite_autre, sap.contenance
            FROM receptions_ferme r
            LEFT JOIN stock_receptions sr
                   ON sr.id = r.id AND r.origine = 'produit'
            LEFT JOIN stock_produits sp ON sp.id = sr.stock_produit_id
+           LEFT JOIN stock_autres_produits sap
+                  ON sap.id = r.id AND r.origine = 'autre'
           WHERE r.bande_id = $1 AND r.origine IN ('produit', 'autre')
           ORDER BY r.date_reception DESC`,
         [bandeId]
@@ -717,6 +723,8 @@ async function detailBandeAdmin(req, res) {
         dosesParUnite: r.doses_par_unite === null ? null : Number(r.doses_par_unite),
         produitId: r.produit_id ?? null,
         varianteId: r.variante_id ?? null,
+        uniteAutre: r.unite_autre ?? null,
+        contenance: r.contenance === null || r.contenance === undefined ? null : Number(r.contenance),
         // Qui a payé : l'ouvrier saisit son prix, le propriétaire chiffre
         // la sienne plus tard depuis son écran Réceptions.
         payePar: r.source,

@@ -66,10 +66,33 @@ function uniteAutreLisible(unite) {
   return UNITES_AUTRE_LISIBLES[unite] ?? null;
 }
 
+// Les mesures prennent une contenance, les contenants n'en prennent pas.
+const UNITES_MESURE = new Set(["ml", "l", "kg", "g"]);
+
+/**
+ * Ce qui s'écrit après la quantité.
+ *
+ * « 3 × 500 ml » quand on connaît la contenance, « 3 sachets » sinon. Le
+ * « × » n'est pas décoratif : il dit que la quantité compte des
+ * contenants et non des millilitres, ce qui était toute la confusion.
+ */
+function formatAutreLisible(unite, contenance) {
+  const lisible = UNITES_AUTRE_LISIBLES[unite];
+  if (!lisible) return null;
+  if (contenance === null || contenance === undefined || !UNITES_MESURE.has(unite)) {
+    return lisible;
+  }
+  const n = Number(contenance);
+  const nombre = Number.isInteger(n) ? String(n) : String(n).replace(/\.?0+$/, "");
+  return `× ${nombre} ${UNITES_AUTRE_LISIBLES[unite]}`;
+}
+
 module.exports = {
   NOMS_AMBIGUS,
   LIBELLE_FAMILLE,
   nomStockAffiche,
   UNITES_AUTRE_LISIBLES,
+  UNITES_MESURE,
   uniteAutreLisible,
+  formatAutreLisible,
 };

@@ -1,6 +1,8 @@
 const pool = require("../db/pool");
 const { parAdmin, differences } = require("../services/journal");
 const { CATALOGUE_STOCK_INITIAL } = require("../utils/stockInitial");
+const { UNITES_MESURE } = require("../utils/nomsStock");
+const { UNITES_AUTRE } = require("./stockController");
 
 // Correction d'une réception de stock par SEDAP.
 //
@@ -102,7 +104,8 @@ async function corrigerReception(req, res) {
     for (const [cle, colonne] of Object.entries(DEPUIS_CORPS)) {
       if (!(cle in req.body)) continue;
       const brut = req.body[cle];
-      if (colonne === "quantite_recue" || colonne === "prix_unitaire") apres[colonne] = nombre(brut);
+      if (colonne === "quantite_recue" || colonne === "prix_unitaire" || colonne === "contenance")
+        apres[colonne] = nombre(brut);
       else apres[colonne] = texte(brut);
     }
 
@@ -268,19 +271,33 @@ async function corrigerReception(req, res) {
 // greffées dedans : la correction du catalogue fonctionne, et la rendre
 // double rendrait les deux plus fragiles pour personne.
 
-const CHAMPS_AUTRE = ["nom", "quantite_recue", "prix_unitaire", "date_reception"];
+// `unite` et `contenance` y entrent le 30 nov. 2026 : les lignes saisies
+// avant décembre n'en ont pas, et personne d'autre que SEDAP ne peut les
+// leur donner — le responsable est passé à autre chose depuis longtemps.
+const CHAMPS_AUTRE = [
+  "nom",
+  "quantite_recue",
+  "prix_unitaire",
+  "date_reception",
+  "unite",
+  "contenance",
+];
 
 const LIBELLES_AUTRE = {
   nom: "Nom du produit",
   quantite_recue: "Quantité reçue",
   prix_unitaire: "Prix unitaire",
   date_reception: "Date de réception",
+  unite: "Unité",
+  contenance: "Contenance",
 };
 
 const DEPUIS_CORPS_AUTRE = {
   nom: "nom",
   quantiteRecue: "quantite_recue",
   prixUnitaire: "prix_unitaire",
+  unite: "unite",
+  contenance: "contenance",
   dateReception: "date_reception",
 };
 
@@ -325,7 +342,8 @@ async function corrigerAutreProduit(req, res) {
     for (const [cle, colonne] of Object.entries(DEPUIS_CORPS_AUTRE)) {
       if (!(cle in req.body)) continue;
       const brut = req.body[cle];
-      if (colonne === "quantite_recue" || colonne === "prix_unitaire") apres[colonne] = nombre(brut);
+      if (colonne === "quantite_recue" || colonne === "prix_unitaire" || colonne === "contenance")
+        apres[colonne] = nombre(brut);
       else apres[colonne] = texte(brut);
     }
 
@@ -339,6 +357,31 @@ async function corrigerAutreProduit(req, res) {
     if (!apres.nom) {
       await client.query("ROLLBACK");
       return res.status(400).json({ erreur: "Nom du produit : un nom est attendu." });
+    }
+    if (apres.unite !== null && !UNITES_AUTRE.includes(apres.unite)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ erreur: "Unité : valeur inconnue." });
+    }
+    // Une contenance sans mesure ne veut rien dire — « 500 sachets de
+    // sachet » — et une mesure sans contenance ramène la confusion qu'on
+    // vient de corriger : la quantité redeviendrait une mesure.
+    if (apres.contenance !== null && !UNITES_MESURE.has(apres.unite)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        erreur: "Contenance : elle ne s'applique qu'à une mesure (ml, L, kg, g).",
+      });
+    }
+    // Seulement quand la correction touche l'un des deux : une ligne
+    // ancienne porte parfois une mesure sans contenance, et corriger son
+    // nom ne doit pas buter là-dessus.
+    const toucheFormat = "unite" in req.body || "contenance" in req.body;
+    if (toucheFormat && UNITES_MESURE.has(apres.unite) && !(apres.contenance > 0)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        erreur:
+          "Contenance : indiquez ce que contient UN contenant. " +
+          "Sans elle, la quantité serait prise pour une mesure.",
+      });
     }
     if (apres.quantite_recue === null || apres.quantite_recue <= 0) {
       await client.query("ROLLBACK");
@@ -381,7 +424,8 @@ async function corrigerAutreProduit(req, res) {
       `UPDATE stock_autres_produits
           SET nom = $2, quantite_recue = $3, prix_unitaire = $4,
               quantite = quantite + $5,
-              date_reception = coalesce($6::timestamptz, date_reception)
+              date_reception = coalesce($6::timestamptz, date_reception),
+              unite = $7, contenance = $8
         WHERE id = $1`,
       [
         receptionId,
@@ -390,6 +434,8 @@ async function corrigerAutreProduit(req, res) {
         apres.prix_unitaire,
         ecart,
         apres.date_reception,
+        apres.unite,
+        apres.contenance,
       ]
     );
 

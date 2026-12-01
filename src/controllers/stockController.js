@@ -2,7 +2,7 @@
 // (déjà initialisé à l'inscription, voir authController.js ->
 // seedStockInitial) et les réceptions de stock.
 const pool = require("../db/pool");
-const { uniteAutreLisible } = require("../utils/nomsStock");
+const { formatAutreLisible } = require("../utils/nomsStock");
 const { obtenirPoulaillerOuvrier } = require("../utils/poulailler");
 const { flaconsParFormat } = require("../services/flacons");
 
@@ -165,7 +165,11 @@ async function listerAutresProduits(req, res) {
     // « L ». Traduite ici, l'écran du responsable, celui du propriétaire
     // et celui de SEDAP affichent forcément le même mot.
     res.json(
-      resultat.rows.map((p) => ({ ...p, unite: uniteAutreLisible(p.unite) }))
+      resultat.rows.map((p) => ({
+        ...p,
+        contenance: p.contenance === null ? null : Number(p.contenance),
+        unite: formatAutreLisible(p.unite, p.contenance),
+      }))
     );
   } catch (erreur) {
     console.error("Erreur liste autres produits :", erreur);
@@ -197,6 +201,15 @@ const UNITES_AUTRE = ["ml", "l", "kg", "g", "sachet", "unite"];
 async function ajouterAutreProduit(req, res) {
   const { quantite } = req.body;
   const unite = UNITES_AUTRE.includes(req.body.unite) ? req.body.unite : null;
+  // La contenance d'UN contenant. Elle n'a de sens que pour une mesure :
+  // un sachet ne contient pas « 1 sachet ». Sans elle, le responsable
+  // mettait la mesure dans la quantité — 500 ml saisis comme 500 — et la
+  // dépense se multipliait par la contenance (relevé le 30 nov. 2026).
+  const contenanceBrute = Number(req.body.contenance);
+  const contenance =
+    unite && unite !== "sachet" && unite !== "unite" && contenanceBrute > 0
+      ? contenanceBrute
+      : null;
   const source = req.body.source === "proprietaire" ? "proprietaire" : "ouvrier";
   const prixUnitaire = req.body.prixUnitaire;
   const nom = typeof req.body.nom === "string" && req.body.nom.trim() !== ""
@@ -234,11 +247,11 @@ async function ajouterAutreProduit(req, res) {
     // consommé et tombait à 0 quand il était épuisé.
     const resultat = await pool.query(
       `INSERT INTO stock_autres_produits
-         (poulailler_id, nom, photo_url, quantite, quantite_recue, prix_unitaire, source, unite)
-       VALUES ($1, $2, $3, $4, $4, $5, $6, $7) RETURNING *`,
+         (poulailler_id, nom, photo_url, quantite, quantite_recue, prix_unitaire, source, unite, contenance)
+       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8) RETURNING *`,
       [
         poulaillerId, nom, photoUrl, quantite,
-        source === "proprietaire" ? null : prixUnitaire, source, unite,
+        source === "proprietaire" ? null : prixUnitaire, source, unite, contenance,
       ]
     );
     res.status(201).json(resultat.rows[0]);
