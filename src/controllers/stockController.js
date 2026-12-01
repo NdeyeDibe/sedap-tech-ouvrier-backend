@@ -157,9 +157,16 @@ async function recevoirStock(req, res) {
 async function listerAutresProduits(req, res) {
   try {
     const poulaillerId = await obtenirPoulaillerOuvrier(req.ouvrierId);
+    // Chaque écran ne liste que les siens : les médicaments hors
+    // catalogue d'un côté, les désinfectants hors catalogue de l'autre.
+    // Sans ce filtre, la liste « déjà enregistrés » d'un écran proposait
+    // de reprendre un produit qui n'a rien à y faire.
+    const categorie = req.query.categorie === "desinfectant" ? "desinfectant" : "medicament";
     const resultat = await pool.query(
-      "SELECT * FROM stock_autres_produits WHERE poulailler_id = $1 ORDER BY date_reception DESC",
-      [poulaillerId]
+      `SELECT * FROM stock_autres_produits
+         WHERE poulailler_id = $1 AND categorie = $2
+         ORDER BY date_reception DESC`,
+      [poulaillerId, categorie]
     );
     // L'unité est stockée en code — « l » — et lue en toutes lettres —
     // « L ». Traduite ici, l'écran du responsable, celui du propriétaire
@@ -210,6 +217,9 @@ async function ajouterAutreProduit(req, res) {
     unite && unite !== "sachet" && unite !== "unite" && contenanceBrute > 0
       ? contenanceBrute
       : null;
+  // Le même écran sert aux médicaments et aux désinfectants hors
+  // catalogue ; seule la catégorie les range.
+  const categorie = req.body.categorie === "desinfectant" ? "desinfectant" : "medicament";
   const source = req.body.source === "proprietaire" ? "proprietaire" : "ouvrier";
   const prixUnitaire = req.body.prixUnitaire;
   const nom = typeof req.body.nom === "string" && req.body.nom.trim() !== ""
@@ -247,11 +257,11 @@ async function ajouterAutreProduit(req, res) {
     // consommé et tombait à 0 quand il était épuisé.
     const resultat = await pool.query(
       `INSERT INTO stock_autres_produits
-         (poulailler_id, nom, photo_url, quantite, quantite_recue, prix_unitaire, source, unite, contenance)
-       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8) RETURNING *`,
+         (poulailler_id, nom, photo_url, quantite, quantite_recue, prix_unitaire, source, unite, contenance, categorie)
+       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9) RETURNING *`,
       [
         poulaillerId, nom, photoUrl, quantite,
-        source === "proprietaire" ? null : prixUnitaire, source, unite, contenance,
+        source === "proprietaire" ? null : prixUnitaire, source, unite, contenance, categorie,
       ]
     );
     res.status(201).json(resultat.rows[0]);
