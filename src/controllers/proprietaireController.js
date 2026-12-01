@@ -184,14 +184,21 @@ const REQUETE_STOCK = `
               WHEN 'demarrage'      THEN 1
               WHEN 'croissance'     THEN 2
               WHEN 'finition'       THEN 3
-              WHEN 'detergent'      THEN 1
-              WHEN 'javel'          THEN 2
-              WHEN 'chaux_vrac'     THEN 3
-              WHEN 'chaux_seau'     THEN 4
-              WHEN 'virunet_pot'    THEN 5
-              WHEN 'virunet_sachet' THEN 6
-              WHEN 'autre'          THEN 7
-              ELSE 8
+              WHEN 'detergent'                THEN 1
+              WHEN 'detergent_pm'             THEN 2
+              WHEN 'detergent_sachet_liquide' THEN 3
+              WHEN 'detergent_sachet_poudre'  THEN 4
+              WHEN 'detergent_pesage'         THEN 5
+              WHEN 'javel'                    THEN 6
+              WHEN 'javel_pm'                 THEN 7
+              WHEN 'javel_sachet'             THEN 8
+              WHEN 'javel_grain'              THEN 9
+              WHEN 'chaux_vrac'               THEN 10
+              WHEN 'chaux_seau'               THEN 11
+              WHEN 'virunet_pot'              THEN 12
+              WHEN 'virunet_sachet'           THEN 13
+              WHEN 'autre'                    THEN 14
+              ELSE 15
             END,
             variante_id
 `;

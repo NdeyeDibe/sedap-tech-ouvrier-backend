@@ -28,8 +28,19 @@ const CATALOGUE_STOCK_INITIAL = [
   // « autre produit », donc sans photo, sans unité fixe et sans
   // regroupement : impossible de savoir ce qu'il restait de chaux d'une
   // ferme à l'autre.
-  { produitId: "desinfectant", varianteId: "detergent", nom: "Détergent", unite: "bouteilles" },
-  { produitId: "desinfectant", varianteId: "javel", nom: "Eau de javel", unite: "bouteilles" },
+  // Détergent et javel s'achètent en plusieurs formats que rien ne
+  // permet d'additionner — une bouteille, un sachet et un kilo de poudre
+  // pesée au marché (Mengué, 29 nov. 2026). Un format = une ligne, donc
+  // un prix qui a un sens.
+  { produitId: "desinfectant", varianteId: "detergent", nom: "Détergent liquide, grand modèle", unite: "bouteilles" },
+  { produitId: "desinfectant", varianteId: "detergent_pm", nom: "Détergent liquide, petit modèle", unite: "bouteilles" },
+  { produitId: "desinfectant", varianteId: "detergent_sachet_liquide", nom: "Détergent liquide, sachet", unite: "sachets" },
+  { produitId: "desinfectant", varianteId: "detergent_sachet_poudre", nom: "Détergent en poudre, sachet", unite: "sachets" },
+  { produitId: "desinfectant", varianteId: "detergent_pesage", nom: "Détergent en poudre, au kilo", unite: "kg" },
+  { produitId: "desinfectant", varianteId: "javel", nom: "Eau de javel liquide, grand modèle", unite: "bouteilles" },
+  { produitId: "desinfectant", varianteId: "javel_pm", nom: "Eau de javel liquide, petit modèle", unite: "bouteilles" },
+  { produitId: "desinfectant", varianteId: "javel_sachet", nom: "Eau de javel, sachet", unite: "sachets" },
+  { produitId: "desinfectant", varianteId: "javel_grain", nom: "Eau de javel en grains, au kilo", unite: "kg" },
   { produitId: "desinfectant", varianteId: "chaux_vrac", nom: "Chaux vive en vrac", unite: "kg" },
   { produitId: "desinfectant", varianteId: "chaux_seau", nom: "Chaux vive, seau 10 kg", unite: "seaux" },
   { produitId: "desinfectant", varianteId: "virunet_pot", nom: "Virunet pot 1 kg", unite: "unités" },
