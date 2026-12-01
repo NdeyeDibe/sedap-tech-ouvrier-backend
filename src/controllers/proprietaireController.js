@@ -141,6 +141,7 @@ const LIBELLE_POSTE = {
   litiere: 'Litière',
   vitamines: 'Vitamines',
   antistress: 'Antistress',
+  anticoccidien: 'Anticoccidien',
   vaccin: 'Médicaments & vaccins',
   autres: 'Autres produits',
   poussins: 'Poussins',

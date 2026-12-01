@@ -20,6 +20,11 @@ const CATALOGUE_STOCK_INITIAL = [
   { produitId: "vitamines", varianteId: "sachet", nom: "Sachet 100 g", unite: "unités" },
   { produitId: "antistress", varianteId: "pot", nom: "Pot 1 kg", unite: "unités" },
   { produitId: "antistress", varianteId: "sachet", nom: "Sachet 100 g", unite: "unités" },
+  // L'anticoccidien s'achète en sachet ou se pèse au marché (Mengué,
+  // 29 nov. 2026). Deux unités différentes, donc deux lignes : un
+  // sachet et un kilo n'ont ni le même prix ni le même usage.
+  { produitId: "anticoccidien", varianteId: "sachet", nom: "Anticoccidien en sachet", unite: "sachets" },
+  { produitId: "anticoccidien", varianteId: "kg", nom: "Anticoccidien au kilo", unite: "kg" },
   { produitId: "vaccin", varianteId: "gumboro_l", nom: "Gumboro L", unite: "doses" },
   { produitId: "vaccin", varianteId: "h120", nom: "H120", unite: "doses" },
   { produitId: "vaccin", varianteId: "gumboro_ibdl", nom: "Gumboro IBDL", unite: "doses" },

@@ -30,6 +30,7 @@ const LIBELLE_FAMILLE = {
   litiere: "Litière",
   vitamines: "Vitamines",
   antistress: "Antistress",
+  anticoccidien: "Anticoccidien",
   vaccin: "Vaccin",
   desinfectant: "Désinfectant",
 };

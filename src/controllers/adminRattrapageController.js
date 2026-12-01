@@ -71,6 +71,7 @@ async function stockDejaSorti(client, bandeId, acte) {
           COALESCE(sp.nom, sa.nom) ILIKE $4
           OR (sp.produit_id = 'vitamines'  AND $4 ILIKE '%vitamine%')
           OR (sp.produit_id = 'antistress' AND $4 ILIKE '%antistress%')
+          OR (sp.produit_id = 'anticoccidien' AND $4 ILIKE '%coccidien%')
         )
       ORDER BY pu.date_saisie
       LIMIT 1`,
@@ -179,14 +180,19 @@ async function apercuActe(req, res) {
 }
 
 // Les familles du catalogue qui peuvent confirmer cet acte, d'après son
-// nom. « Anticoccidien » n'en a aucune : il n'existe pas au catalogue et
-// s'achète en pharmacie, donc il passe par les « autres produits ».
+// nom. L'anticoccidien y est entré le 1er déc. 2026 ; les produits que
+// le responsable achète lui-même restent proposés en plus, car tout ne
+// se trouve pas sous la marque prévue.
 function famillesPossibles(acte) {
   if (acte.type === "vaccin") return ["vaccin"];
   const n = acte.nom.toLowerCase();
   const familles = [];
   if (n.includes("vitamine")) familles.push("vitamines");
   if (n.includes("antistress")) familles.push("antistress");
+  // « anticoccidien », « anti-coccidien », « anticoccidiens » : on
+  // cherche la racine, pas le mot exact, parce que le programme est
+  // saisi à la main.
+  if (n.includes("coccidien")) familles.push("anticoccidien");
   return familles.length > 0 ? familles : ["__aucune__"];
 }
 
