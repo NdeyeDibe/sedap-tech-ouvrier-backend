@@ -1,6 +1,7 @@
 const pool = require("../db/pool");
 const { REQUETE_PROGRAMME } = require("./proprietaireController");
 const { correctionLisible, ACTIONS_VISIBLES } = require("../utils/corrections");
+const { nomStockAffiche } = require("../utils/nomsStock");
 const { resumeAnnuel, totalSalaires, fraisDuMois, totalFrais } =
   require("../utils/finances");
 
@@ -249,7 +250,9 @@ async function detailBilan(req, res) {
       })),
 
       produitsUtilises: produitsUtilises.rows.map((p) => ({
-        nom: p.nom || "Sans nom",
+        // « Pot 1 kg » existe en vitamines, en antistress et en
+        // anticoccidien : seul, il ne dit pas ce qui est sorti du stock.
+        nom: nomStockAffiche(p.produit_id, p.nom) || "Sans nom",
         produitId: p.produit_id,
         unite: p.unite,
         quantite: Number(p.quantite),

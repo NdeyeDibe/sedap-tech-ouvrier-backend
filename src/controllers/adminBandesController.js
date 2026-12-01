@@ -1,6 +1,7 @@
 const pool = require("../db/pool");
 const { parAdmin, differences } = require("../services/journal");
 const { ACTIONS_VISIBLES } = require("../utils/corrections");
+const { nomStockAffiche } = require("../utils/nomsStock");
 const { joursDeLaBande } = require("../services/joursSaisie");
 const {
   REQUETE_PROGRAMME,
@@ -545,6 +546,12 @@ async function detailBandeAdmin(req, res) {
       // Tous les produits sortis du stock pour cette bande, cumulés :
       // vaccins, vitamines, antistress et les produits propres au
       // responsable, qui ne sont nulle part ailleurs sur la fiche.
+      //
+      // Le cumul ne suffisait pas (Mengué, 1er déc. 2026) : « 8 doses,
+      // 2 sorties » ne dit pas quand ni combien à chaque fois, donc
+      // impossible de recouper avec le programme ni de repérer la sortie
+      // de trop. On rapporte donc chaque sortie, la plus récente
+      // d'abord, en plus du total.
       pool.query(
         `SELECT coalesce(sp.nom, sa.nom)          AS nom,
                 sp.produit_id                     AS produit_id,
@@ -552,7 +559,11 @@ async function detailBandeAdmin(req, res) {
                 sum(pu.quantite)                  AS quantite,
                 min(pu.date_saisie)               AS premiere,
                 max(pu.date_saisie)               AS derniere,
-                count(*)                          AS sorties
+                count(*)                          AS sorties,
+                json_agg(
+                  json_build_object('date', pu.date_saisie, 'quantite', pu.quantite)
+                  ORDER BY pu.date_saisie DESC, pu.id DESC
+                )                                 AS lignes
            FROM produits_utilises pu
            LEFT JOIN stock_produits sp        ON sp.id = pu.stock_produit_id
            LEFT JOIN stock_autres_produits sa ON sa.id = pu.stock_autre_produit_id
@@ -619,13 +630,21 @@ async function detailBandeAdmin(req, res) {
       })),
 
       produitsUtilises: produitsUtilises.rows.map((p) => ({
-        nom: p.nom || 'Sans nom',
+        // « Pot 1 kg » existe en vitamines, en antistress et en
+        // anticoccidien : seul, il ne dit pas quel produit est sorti du
+        // stock (Mengué, 1er déc. 2026). La famille n'est ajoutée que
+        // lorsqu'elle lève une ambiguïté réelle.
+        nom: nomStockAffiche(p.produit_id, p.nom) || 'Sans nom',
         produitId: p.produit_id,
         unite: p.unite,
         quantite: Number(p.quantite),
         sorties: Number(p.sorties),
         premiere: p.premiere,
         derniere: p.derniere,
+        lignes: (p.lignes ?? []).map((l) => ({
+          date: l.date,
+          quantite: Number(l.quantite),
+        })),
       })),
 
       // Un jour se verrouille au changement de jour : passé cette limite,
