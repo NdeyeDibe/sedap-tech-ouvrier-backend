@@ -526,10 +526,22 @@ async function detailBandeAdmin(req, res) {
       // Tout l'aliment distribué sur la bande, par type. L'écran le montrait
       // jour par jour dans l'historique ; une bande close se juge sur le
       // total, et personne n'allait additionner quarante-cinq lignes.
+      //
+      // Le détail par jour revient quand même (Mengué, 1er déc. 2026),
+      // mais replié : l'historique mélange les types sur une seule ligne
+      // de sacs, donc savoir quel jour est parti du démarrage plutôt que
+      // de la croissance n'était lisible nulle part.
       pool.query(
         `SELECT type_aliment,
                 coalesce(sum(sacs), 0)               AS sacs,
-                coalesce(sum(kg_supplementaires), 0) AS kg
+                coalesce(sum(kg_supplementaires), 0) AS kg,
+                json_agg(
+                  json_build_object(
+                    'date', date_saisie,
+                    'sacs', sacs,
+                    'kg', kg_supplementaires
+                  ) ORDER BY date_saisie DESC
+                )                                    AS lignes
            FROM saisies_alimentation
           WHERE bande_id = $1
           GROUP BY type_aliment
@@ -627,6 +639,15 @@ async function detailBandeAdmin(req, res) {
         type: a.type_aliment,
         sacs: Number(a.sacs),
         kg: Number(a.kg),
+        lignes: (a.lignes ?? [])
+          .map((l) => ({
+            date: l.date,
+            sacs: Number(l.sacs ?? 0),
+            kg: Number(l.kg ?? 0),
+          }))
+          // Un jour sans distribution de CE type est une ligne vide : la
+          // saisie existe parce qu'un autre type a été donné.
+          .filter((l) => l.sacs > 0 || l.kg > 0),
       })),
 
       produitsUtilises: produitsUtilises.rows.map((p) => ({
