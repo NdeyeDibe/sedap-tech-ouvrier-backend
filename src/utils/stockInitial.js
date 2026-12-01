@@ -42,7 +42,10 @@ const CATALOGUE_STOCK_INITIAL = [
   { produitId: "desinfectant", varianteId: "javel_sachet", nom: "Eau de javel, sachet", unite: "sachets" },
   { produitId: "desinfectant", varianteId: "javel_grain", nom: "Eau de javel en grains, au kilo", unite: "kg" },
   { produitId: "desinfectant", varianteId: "chaux_vrac", nom: "Chaux vive en vrac", unite: "kg" },
-  { produitId: "desinfectant", varianteId: "chaux_seau", nom: "Chaux vive, seau 10 kg", unite: "seaux" },
+  // Pas de poids dans le nom : un seau peut faire 5, 10 ou 20 kg, et
+  // l'afficher laissait croire à un gramage imposé (Ndeye, 1er déc.
+  // 2026). Qui veut suivre des kilos a la ligne « en vrac ».
+  { produitId: "desinfectant", varianteId: "chaux_seau", nom: "Chaux vive en seau", unite: "seaux" },
   { produitId: "desinfectant", varianteId: "virunet_pot", nom: "Virunet pot 1 kg", unite: "unités" },
   { produitId: "desinfectant", varianteId: "virunet_sachet", nom: "Virunet sachet 50 g", unite: "unités" },
   { produitId: "desinfectant", varianteId: "autre", nom: "Autre désinfectant", unite: "unités" },
