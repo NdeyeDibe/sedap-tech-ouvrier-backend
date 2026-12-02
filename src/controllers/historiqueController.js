@@ -14,6 +14,7 @@
 // eux, les ont déjà sur leurs interfaces.
 const pool = require("../db/pool");
 const { joursDeLaBande } = require("../services/joursSaisie");
+const { nomStockAffiche } = require("../utils/nomsStock");
 
 // Un sac d'aliment pèse 50 kg — même constante que partout ailleurs.
 const POIDS_SAC_KG = 50;
@@ -108,11 +109,14 @@ async function historiqueProduitsUtilises(req, res) {
     // COALESCE prend celui qui n'est pas NULL — un JOIN simple ferait
     // disparaître toutes les lignes « Autre ».
     const { rows } = await pool.query(
-      `SELECT pu.date_saisie,
+      `SELECT pu.id,
+              pu.date_saisie,
               ${JOUR.replace("%s", "pu")} AS jour,
               pu.quantite,
               coalesce(sp.nom, sap.nom) AS nom,
-              sp.unite
+              sp.produit_id,
+              sp.unite,
+              (pu.date_saisie = CURRENT_DATE) AS corrigible
          FROM produits_utilises pu
          JOIN bandes b ON b.id = pu.bande_id
          LEFT JOIN stock_produits sp ON sp.id = pu.stock_produit_id
@@ -129,7 +133,14 @@ async function historiqueProduitsUtilises(req, res) {
         parJour.set(cle, { jour: Number(l.jour), date: l.date_saisie, produits: [] });
       }
       parJour.get(cle).produits.push({
-        nom: l.nom,
+        // L'identifiant et le droit de corriger : le responsable se
+        // reprend sur ses saisies du jour, pas sur celles de la veille
+        // (voir corrigerProduitUtilise).
+        id: l.id,
+        corrigible: l.corrigible === true,
+        // « Sachet 100 g » existe en vitamines, en antistress et en
+        // anticoccidien : seul, il ne dit pas ce qui a été donné.
+        nom: nomStockAffiche(l.produit_id, l.nom),
         quantite: Number(l.quantite),
         // La catégorie « Autre » n'a pas de colonne unité : on renvoie
         // null plutôt qu'inventer « unités », et l'écran n'affiche rien.

@@ -8,6 +8,7 @@ const {
   enregistrerTraitement,
   enregistrerPesage,
   enregistrerProduitsUtilises,
+  corrigerProduitUtilise,
 } = require("../controllers/suiviController");
 
 router.use(verifierToken);
@@ -20,5 +21,8 @@ router.post("/vaccinations", enregistrerVaccination);
 router.post("/traitements", enregistrerTraitement);
 router.post("/pesages", enregistrerPesage);
 router.post("/produits-utilises", enregistrerProduitsUtilises);
+// Se reprendre dans la journée : le responsable corrige la quantité
+// qu'il vient de déclarer, ou la retire. Au-delà, c'est SEDAP.
+router.patch("/produits-utilises/:ligneId", corrigerProduitUtilise);
 
 module.exports = router;

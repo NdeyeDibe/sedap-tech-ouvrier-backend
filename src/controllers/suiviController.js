@@ -350,8 +350,23 @@ async function enregistrerTraitement(req, res) {
       [bandeId, jourBande, acteNom, stockProduitId, stockAutreId, quantiteNombre]
     );
 
+    // La SORTIE DE STOCK, en plus de l'acte. Le vaccin le faisait déjà ;
+    // le traitement, non — il retirait la quantité du stock sans laisser
+    // de ligne dans « Produits utilisés ». Résultat : l'antistress donné
+    // n'apparaissait nulle part sur la fiche de la bande, et il n'y avait
+    // donc rien à corriger quand le responsable s'était trompé (relevé
+    // par Mengué, 29 nov. 2026).
+    const colonneStock = stockProduitId ? "stock_produit_id" : "stock_autre_produit_id";
+    const ligneUtilisee = await client.query(
+      `INSERT INTO produits_utilises (bande_id, ${colonneStock}, quantite, date_saisie)
+       VALUES ($1, $2, $3, CURRENT_DATE) RETURNING id`,
+      [bandeId, stockProduitId ?? stockAutreId, quantiteNombre]
+    );
+
     await client.query("COMMIT");
-    res.status(201).json(insere.rows[0]);
+    // L'écran s'en sert pour proposer « je me suis trompé de quantité »
+    // dans la foulée, sans faire relire toute la journée au responsable.
+    res.status(201).json({ ...insere.rows[0], ligne_utilisee_id: ligneUtilisee.rows[0].id });
   } catch (erreur) {
     await client.query("ROLLBACK");
     if (erreur.statut) {
@@ -472,9 +487,157 @@ async function enregistrerProduitsUtilises(req, res) {
   }
 }
 
+// PATCH /api/bandes/:bandeId/produits-utilises/:ligneId
+// Body : { quantite } — la quantité réellement utilisée. Zéro retire la
+// ligne et rend tout au stock.
+//
+// POURQUOI. Déclarer un traitement déduit le stock sur-le-champ, sans
+// case à cocher — c'est voulu. Mais une fois déclaré, le responsable
+// n'avait plus aucun moyen de se reprendre : il saisissait un sachet,
+// s'apercevait qu'il en avait donné deux, et la carte du rappel avait
+// déjà disparu de son accueil (relevé par Mengué, 29 nov. 2026).
+//
+// LE MÊME JOUR SEULEMENT. Passé minuit, la correction appartient à
+// SEDAP, qui la journalise avec son motif : laisser le responsable
+// remonter dans le temps ferait bouger des stocks sur des journées déjà
+// contrôlées, sans trace. Dans la journée, en revanche, il corrige sa
+// propre saisie comme il corrige le reste.
+//
+// LE STOCK SUIT L'ÉCART, jamais la quantité brute : passer de 1 à 2
+// retire un de plus, passer de 2 à 1 en rend un. Et il ne peut pas
+// devenir négatif — si c'est la réception qui est fausse, c'est elle
+// qu'il faut corriger.
+async function corrigerProduitUtilise(req, res) {
+  const bandeId = Number(req.params.bandeId);
+  const ligneId = Number(req.params.ligneId);
+  const quantite = Number(req.body?.quantite);
+
+  if (!Number.isInteger(bandeId) || !Number.isInteger(ligneId)) {
+    return res.status(400).json({ erreur: "Identifiant invalide." });
+  }
+  if (!Number.isFinite(quantite) || quantite < 0) {
+    return res.status(400).json({ erreur: "Une quantité positive ou nulle est attendue." });
+  }
+
+  const client = await pool.connect();
+  try {
+    const poulaillerId = await obtenirPoulaillerOuvrier(req.ouvrierId);
+    await client.query("BEGIN");
+
+    // La ligne doit être d'aujourd'hui, sur une bande de SON poulailler.
+    const { rows } = await client.query(
+      `SELECT pu.id, pu.quantite, pu.stock_produit_id, pu.stock_autre_produit_id,
+              coalesce(sp.nom, sap.nom) AS nom, sp.unite
+         FROM produits_utilises pu
+         JOIN bandes b ON b.id = pu.bande_id
+         LEFT JOIN stock_produits sp        ON sp.id = pu.stock_produit_id
+         LEFT JOIN stock_autres_produits sap ON sap.id = pu.stock_autre_produit_id
+        WHERE pu.id = $1 AND pu.bande_id = $2 AND b.poulailler_id = $3
+          AND pu.date_saisie = CURRENT_DATE
+        FOR UPDATE OF pu`,
+      [ligneId, bandeId, poulaillerId]
+    );
+
+    const ligne = rows[0];
+    if (!ligne) {
+      throw {
+        statut: 404,
+        message:
+          "Cette ligne n'est plus modifiable. Demandez la correction à SEDAP.",
+      };
+    }
+
+    const ancienne = Number(ligne.quantite);
+    if (ancienne === quantite) {
+      await client.query("COMMIT");
+      return res.json({ corrige: false, quantite: ancienne });
+    }
+
+    const ecart = quantite - ancienne;
+    const table = ligne.stock_produit_id ? "stock_produits" : "stock_autres_produits";
+    const stockId = ligne.stock_produit_id ?? ligne.stock_autre_produit_id;
+
+    const { rows: apres } = await client.query(
+      `UPDATE ${table} SET quantite = quantite - $1 WHERE id = $2 RETURNING quantite`,
+      [ecart, stockId]
+    );
+
+    if (apres[0] && Number(apres[0].quantite) < 0) {
+      throw {
+        statut: 409,
+        message: `Vous n'avez pas assez de ${ligne.nom ?? "ce produit"} en stock pour ${quantite}.`,
+      };
+    }
+
+    if (quantite === 0) {
+      await client.query("DELETE FROM produits_utilises WHERE id = $1", [ligneId]);
+    } else {
+      await client.query("UPDATE produits_utilises SET quantite = $2 WHERE id = $1", [
+        ligneId,
+        quantite,
+      ]);
+    }
+
+    // L'ACTE DU PROGRAMME doit raconter la même chose que la sortie de
+    // stock. On retrouve le traitement du jour par son produit et sa
+    // quantité — quantite_utilisee ne concerne que les traitements, un
+    // vaccin renseignant doses_utilisees.
+    //
+    // À zéro, l'acte est SUPPRIMÉ, pas mis à zéro : c'est ce qui permet
+    // au responsable qui s'est trompé de produit de le redéclarer
+    // aussitôt. Sans cela, « déjà déclaré pour ce jour » lui barrait la
+    // route et il restait avec un acte faux.
+    const { rows: actes } = await client.query(
+      `SELECT id FROM vaccinations
+        WHERE bande_id = $1
+          AND date_saisie = CURRENT_DATE
+          AND quantite_utilisee = $2
+          AND stock_produit_id IS NOT DISTINCT FROM $3
+          AND stock_autre_produit_id IS NOT DISTINCT FROM $4
+        ORDER BY id DESC
+        LIMIT 1`,
+      [bandeId, ancienne, ligne.stock_produit_id, ligne.stock_autre_produit_id]
+    );
+
+    if (actes[0]) {
+      if (quantite === 0) {
+        await client.query("DELETE FROM vaccinations WHERE id = $1", [actes[0].id]);
+      } else {
+        await client.query("UPDATE vaccinations SET quantite_utilisee = $2 WHERE id = $1", [
+          actes[0].id,
+          quantite,
+        ]);
+      }
+    }
+
+    await client.query("COMMIT");
+    res.json({
+      corrige: true,
+      nom: ligne.nom,
+      unite: ligne.unite,
+      ancienne,
+      quantite,
+      retiree: quantite === 0,
+      // Vrai quand l'acte du programme repasse « à faire » : l'écran
+      // peut alors proposer de le redéclarer avec le bon produit.
+      acteRouvert: quantite === 0 && Boolean(actes[0]),
+    });
+  } catch (erreur) {
+    await client.query("ROLLBACK");
+    if (erreur.statut) {
+      return res.status(erreur.statut).json({ erreur: erreur.message });
+    }
+    console.error("Erreur correction produit utilisé :", erreur);
+    res.status(500).json({ erreur: "Erreur serveur." });
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
   enregistrerVaccination,
   enregistrerTraitement,
   enregistrerPesage,
   enregistrerProduitsUtilises,
+  corrigerProduitUtilise,
 };
