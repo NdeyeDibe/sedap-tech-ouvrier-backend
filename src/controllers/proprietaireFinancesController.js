@@ -2,6 +2,7 @@ const pool = require("../db/pool");
 const { REQUETE_PROGRAMME } = require("./proprietaireController");
 const { correctionLisible, ACTIONS_VISIBLES } = require("../utils/corrections");
 const { nomStockAffiche } = require("../utils/nomsStock");
+const { icaDeLaBande } = require("../services/icaBande");
 const { resumeAnnuel, totalSalaires, fraisDuMois, totalFrais } =
   require("../utils/finances");
 
@@ -111,7 +112,10 @@ async function detailBilan(req, res) {
     const { rows } = await pool.query(
       `SELECT bb.*, pl.nom AS poulailler_nom,
               b.poussins_recus, b.morts_a_larrivee, b.poussins_commandes,
-              b.poussins_paye_par, b.prix_unitaire_poussin
+              b.poussins_paye_par, b.prix_unitaire_poussin,
+              -- De quoi calculer l'indice de conversion : la souche
+              -- donne l'objectif, le poids d'arrivée donne le gain.
+              b.souche, b.poids_reception_g
          FROM bilans_bandes bb
          JOIN bandes b ON b.id = bb.bande_id
          JOIN poulaillers pl ON pl.id = bb.poulailler_id
@@ -206,8 +210,14 @@ async function detailBilan(req, res) {
       ),
     ]);
 
+    // Le même indice que celui de SEDAP, par le même service : le
+    // propriétaire paie l'aliment, c'est le chiffre qui lui dit s'il en
+    // a pour son argent.
+    const ica = await icaDeLaBande(pool, bilan);
+
     res.json({
       bandeId: Number(bandeId),
+      ica,
       poulaillerId: bilan.poulailler_id,
       poulailler: bilan.poulailler_nom,
       numero: bilan.numero,

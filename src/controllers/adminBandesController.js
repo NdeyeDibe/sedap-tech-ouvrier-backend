@@ -2,6 +2,7 @@ const pool = require("../db/pool");
 const { parAdmin, differences } = require("../services/journal");
 const { ACTIONS_VISIBLES } = require("../utils/corrections");
 const { nomStockAffiche } = require("../utils/nomsStock");
+const { icaDeLaBande } = require("../services/icaBande");
 const { joursDeLaBande } = require("../services/joursSaisie");
 const {
   REQUETE_PROGRAMME,
@@ -584,6 +585,7 @@ async function detailBandeAdmin(req, res) {
           ORDER BY 1`,
         [bandeId]
       ),
+
     ]);
 
     // Les jours déjà corrigés, pour l'icône crayon de l'historique.
@@ -595,6 +597,10 @@ async function detailBandeAdmin(req, res) {
 
     const aujourdhui = new Date().toISOString().slice(0, 10);
     const totalDepenses = depenses.rows.reduce((t, d) => t + Number(d.cout), 0);
+
+    // L'indice de conversion, calculé par le service que partagent les
+    // trois interfaces — même formule partout, comme le demande le guide.
+    const ica = await icaDeLaBande(pool, b);
 
     res.json({
       bande: {
@@ -634,6 +640,10 @@ async function detailBandeAdmin(req, res) {
       // propriétaire. Une bande en cours en a un aussi : il est partiel,
       // l'écran le dit.
       bilan: bilanChiffre(bilan.rows[0]),
+
+      // L'indice de conversion : une ligne par pesée, et de quoi dire
+      // à l'écran ce sur quoi il s'appuie.
+      ica,
 
       alimentTotal: alimentTotal.rows.map((a) => ({
         type: a.type_aliment,
