@@ -1,0 +1,103 @@
+/**
+ * L'indice de conversion alimentaire — guide Mengué, 3 déc. 2026.
+ *
+ *   ICA = aliment consommé (kg) ÷ gain de poids vif (kg)
+ *
+ * Le gain se calcule sur les sujets ENCORE VIVANTS, parce que c'est
+ * d'eux qu'on a pesé la moyenne :
+ *
+ *   gain = effectif vivant × (poids moyen actuel − poids à la réception)
+ *
+ * Plus l'ICA est bas, mieux la bande transforme ce qu'elle mange. Un
+ * ICA n'a de sens qu'avec son âge et sa souche : à J7 un Ross 308 vise
+ * 0,780, un Cobb 500 0,891.
+ *
+ * TOUT EST REGROUPÉ ICI pour que la formule reste la même partout — le
+ * guide insiste : « conserver la même méthode de calcul dans toute la
+ * plateforme ». Le jour où elle change, elle change à un seul endroit.
+ */
+
+// Marges de couleur autour de la cible. Convention interne SEDAP'Tech,
+// pas une norme du sélectionneur : c'est écrit noir sur blanc dans les
+// deux référentiels.
+const MARGE_VERTE = 0.05;
+const MARGE_ORANGE = 0.1;
+
+/**
+ * Le poids d'un poussin à l'arrivée quand personne ne l'a renseigné.
+ *
+ * 40 g est la valeur de l'exemple du guide. Faute de mieux, c'est elle
+ * — mais l'écran doit alors dire que le poids initial est estimé, car
+ * une erreur de 10 g sur 40 déplace l'ICA de plusieurs centièmes.
+ *
+ * À remplacer par le vrai poids dès que Mengué tranche.
+ */
+const POIDS_INITIAL_DEFAUT_G = 40;
+
+/**
+ * La souche de la bande ramenée à celle du référentiel.
+ *
+ * Le champ est saisi à la main et la liste de l'application propose
+ * « Ross » quand le référentiel dit « Ross 308 » : on reconnaît donc la
+ * racine, pas la chaîne exacte. Hubbard, « Autre » et une souche vide
+ * ne renvoient rien — mieux vaut un ICA sans cible qu'un ICA comparé au
+ * mauvais oiseau.
+ */
+function soucheReferentiel(souche) {
+  if (!souche) return null;
+  const n = String(souche).toLowerCase().replace(/[\s-]/g, "");
+  if (n.includes("ross")) return "ross308";
+  if (n.includes("cobb")) return "cobb500";
+  return null;
+}
+
+/**
+ * L'ICA d'une pesée, ou null quand il ne veut rien dire.
+ *
+ * Un gain nul ou négatif — poids moyen sous le poids d'arrivée, aucun
+ * sujet vivant — ne donne pas un ICA « infini » mais pas d'ICA du tout.
+ */
+function calculerIca({ alimentKg, effectifVivant, poidsMoyenG, poidsInitialG }) {
+  if (!(alimentKg > 0) || !(effectifVivant > 0)) return null;
+  const gainKg = (effectifVivant * (poidsMoyenG - poidsInitialG)) / 1000;
+  if (!(gainKg > 0)) return null;
+  return alimentKg / gainKg;
+}
+
+/**
+ * Le statut d'un ICA face à sa cible : "vert", "orange" ou "rouge".
+ *
+ * Sans cible — souche inconnue — il n'y a pas de statut, et surtout pas
+ * de couleur : une pastille verte posée au hasard ferait croire à une
+ * bande saine.
+ */
+function statutIca(ica, cible) {
+  if (ica == null || cible == null) return null;
+  if (ica <= cible + MARGE_VERTE) return "vert";
+  if (ica <= cible + MARGE_ORANGE) return "orange";
+  return "rouge";
+}
+
+/**
+ * Le conseil qui accompagne le statut.
+ *
+ * Volontairement sans diagnostic : le guide demande de ne jamais
+ * conclure sur le seul ICA, et de renvoyer vers les vérifications.
+ */
+const CONSEIL = {
+  vert: "L'ICA est dans la marge attendue pour cet âge. Vérifiez que le poids moyen suit aussi l'objectif.",
+  orange:
+    "L'ICA dépasse légèrement l'objectif. Regardez le poids moyen, la qualité de l'aliment et l'accès à l'eau.",
+  rouge:
+    "L'ICA est nettement au-dessus de l'objectif. Vérifiez le poids moyen, l'aliment, l'accès à l'eau et aux mangeoires, la température, la ventilation et l'état sanitaire.",
+};
+
+module.exports = {
+  MARGE_VERTE,
+  MARGE_ORANGE,
+  POIDS_INITIAL_DEFAUT_G,
+  soucheReferentiel,
+  calculerIca,
+  statutIca,
+  CONSEIL,
+};

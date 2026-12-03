@@ -2,6 +2,13 @@ const pool = require("../db/pool");
 const { parAdmin, differences } = require("../services/journal");
 const { ACTIONS_VISIBLES } = require("../utils/corrections");
 const { nomStockAffiche } = require("../utils/nomsStock");
+const {
+  POIDS_INITIAL_DEFAUT_G,
+  soucheReferentiel,
+  calculerIca,
+  statutIca,
+  CONSEIL,
+} = require("../utils/ica");
 const { joursDeLaBande } = require("../services/joursSaisie");
 const {
   REQUETE_PROGRAMME,
@@ -436,7 +443,7 @@ async function detailBandeAdmin(req, res) {
     // propriétaire — c'est ce que demande le cahier admin (section IX).
     const [
       saisies, programme, depenses, stock, ventes, receptions, corrections, bilan,
-      alimentTotal, produitsUtilises,
+      alimentTotal, produitsUtilises, pesees, referentiel,
     ] = await Promise.all([
       // Les JOURNÉES de la bande, celles sans saisie comprises. Avant,
       // cette liste partait des mortalités enregistrées : un jour que
@@ -584,6 +591,47 @@ async function detailBandeAdmin(req, res) {
           ORDER BY 1`,
         [bandeId]
       ),
+
+      // LES PESÉES, avec tout ce qu'il faut pour en tirer l'indice de
+      // conversion : la fourchette de poids attendue ce jour-là, et
+      // l'état de la bande AU JOUR DE LA PESÉE — aliment distribué
+      // jusque-là, morts et vendus jusque-là. Prendre les totaux de fin
+      // de bande donnerait un ICA faux à chaque pesée intermédiaire.
+      pool.query(
+        `SELECT pe.jour_bande AS jour,
+                pe.poids_g,
+                pe.date_saisie,
+                pa.poids_min_g,
+                pa.poids_max_g,
+                (SELECT coalesce(sum(sa.sacs * 50 + sa.kg_supplementaires), 0)
+                   FROM saisies_alimentation sa
+                  WHERE sa.bande_id = pe.bande_id
+                    AND sa.date_saisie - b.date_debut::date + 1 <= pe.jour_bande) AS aliment_kg,
+                (SELECT coalesce(sum(sm.mortalite), 0)
+                   FROM saisies_mortalite sm
+                  WHERE sm.bande_id = pe.bande_id
+                    AND sm.date_saisie - b.date_debut::date + 1 <= pe.jour_bande) AS morts,
+                (SELECT coalesce(sum(v.quantite), 0)
+                   FROM ventes v
+                  WHERE v.bande_id = pe.bande_id
+                    AND v.date_vente::date - b.date_debut::date + 1 <= pe.jour_bande) AS vendus
+           FROM pesages pe
+           JOIN bandes b ON b.id = pe.bande_id
+           LEFT JOIN programme_actes_bande pa
+                  ON pa.bande_id = pe.bande_id
+                 AND pa.type = 'pesage'
+                 AND pa.jour_debut = pe.jour_bande
+          WHERE pe.bande_id = $1
+          ORDER BY pe.jour_bande`,
+        [bandeId]
+      ),
+
+      // Le référentiel de la souche. Vide si la souche est inconnue du
+      // référentiel : l'ICA s'affichera alors sans cible ni couleur.
+      pool.query(
+        "SELECT jour, cible, estimation FROM referentiel_ica WHERE souche = $1",
+        [soucheReferentiel(b.souche) ?? ""]
+      ),
     ]);
 
     // Les jours déjà corrigés, pour l'icône crayon de l'historique.
@@ -595,6 +643,56 @@ async function detailBandeAdmin(req, res) {
 
     const aujourdhui = new Date().toISOString().slice(0, 10);
     const totalDepenses = depenses.rows.reduce((t, d) => t + Number(d.cout), 0);
+
+    // L'INDICE DE CONVERSION, pesée par pesée.
+    //
+    // Le poids initial manque souvent : personne ne pèse les poussins à
+    // la livraison. On retombe alors sur 40 g, la valeur de l'exemple du
+    // guide, et l'écran le signale — une erreur de 10 g sur 40 déplace
+    // l'ICA de plusieurs centièmes, le lecteur doit le savoir.
+    const ciblesParJour = new Map(
+      referentiel.rows.map((r) => [
+        Number(r.jour),
+        { cible: Number(r.cible), estimation: r.estimation === true },
+      ])
+    );
+    const poidsInitialG = b.poids_reception_g ?? POIDS_INITIAL_DEFAUT_G;
+    const poidsInitialEstime = b.poids_reception_g == null;
+    const vivantsAuDepart = Number(b.poussins_recus) - Number(b.morts_a_larrivee ?? 0);
+
+    let peseePrecedente = null;
+    const peseesCalculees = pesees.rows.map((p) => {
+      const jour = Number(p.jour);
+      const poidsG = Number(p.poids_g);
+      const alimentKg = Number(p.aliment_kg);
+      // Les sujets dont on a pesé la moyenne : ceux qui restent ce
+      // jour-là, morts et vendus déduits.
+      const effectifVivant = vivantsAuDepart - Number(p.morts) - Number(p.vendus);
+      const reference = ciblesParJour.get(jour) ?? null;
+      const ica = calculerIca({ alimentKg, effectifVivant, poidsMoyenG: poidsG, poidsInitialG });
+      const statut = statutIca(ica, reference?.cible ?? null);
+      const ligne = {
+        jour,
+        date: p.date_saisie,
+        poidsG,
+        poidsMinG: p.poids_min_g == null ? null : Number(p.poids_min_g),
+        poidsMaxG: p.poids_max_g == null ? null : Number(p.poids_max_g),
+        alimentKg,
+        effectifVivant,
+        ica,
+        cible: reference?.cible ?? null,
+        cibleEstimee: reference?.estimation ?? false,
+        statut,
+        conseil: statut ? CONSEIL[statut] : null,
+        // L'écart avec la pesée précédente : un ICA qui se dégrade d'une
+        // pesée à l'autre se voit mieux que sa valeur absolue.
+        evolution:
+          peseePrecedente?.ica != null && ica != null ? ica - peseePrecedente.ica : null,
+      };
+      peseePrecedente = ligne;
+      return ligne;
+    });
+
 
     res.json({
       bande: {
@@ -634,6 +732,16 @@ async function detailBandeAdmin(req, res) {
       // propriétaire. Une bande en cours en a un aussi : il est partiel,
       // l'écran le dit.
       bilan: bilanChiffre(bilan.rows[0]),
+
+      // L'indice de conversion : une ligne par pesée, et de quoi dire
+      // à l'écran ce sur quoi il s'appuie.
+      ica: {
+        souche: b.souche ?? null,
+        referentiel: soucheReferentiel(b.souche),
+        poidsInitialG,
+        poidsInitialEstime,
+        pesees: peseesCalculees,
+      },
 
       alimentTotal: alimentTotal.rows.map((a) => ({
         type: a.type_aliment,
