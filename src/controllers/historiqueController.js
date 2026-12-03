@@ -115,6 +115,8 @@ async function historiqueProduitsUtilises(req, res) {
               pu.quantite,
               coalesce(sp.nom, sap.nom) AS nom,
               sp.produit_id,
+              sp.variante_id,
+              pu.stock_autre_produit_id,
               sp.unite,
               (pu.date_saisie = CURRENT_DATE) AS corrigible
          FROM produits_utilises pu
@@ -138,6 +140,12 @@ async function historiqueProduitsUtilises(req, res) {
         // (voir corrigerProduitUtilise).
         id: l.id,
         corrigible: l.corrigible === true,
+        // De quoi reconnaître le produit sans se fier à son nom :
+        // l'écran « Produits utilisés » s'en sert pour prévenir le
+        // responsable qu'il a déjà déclaré celui-ci aujourd'hui.
+        produitId: l.produit_id,
+        varianteId: l.variante_id,
+        autreProduitId: l.stock_autre_produit_id,
         // « Sachet 100 g » existe en vitamines, en antistress et en
         // anticoccidien : seul, il ne dit pas ce qui a été donné.
         nom: nomStockAffiche(l.produit_id, l.nom),
