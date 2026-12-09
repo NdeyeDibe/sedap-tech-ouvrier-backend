@@ -2,6 +2,7 @@ const pool = require("../db/pool");
 const { obtenirPoulaillerOuvrier } = require("../utils/poulailler");
 const { getSujetsRestants } = require("./venteController");
 const { facturerOuverture } = require("../services/facturation");
+const { dernierIcDeLaBande } = require("../services/icaBande");
 
 // Jour à partir duquel la vente peut s'ouvrir. Les premiers sujets atteignent
 // alors leur poids ; les autres suivront sur plusieurs jours.
@@ -262,8 +263,14 @@ async function bandeActive(req, res) {
     const ventesTotales = parseInt(resultatVentes.rows[0].total, 10);
     const sujetsRestants = bande.poussins_recus - mortaliteTotale - ventesTotales;
 
+    // Le dernier indice de conversion, pour le tableau de bord du
+    // responsable (Mengué, 9 déc. 2026). Même service que la fiche admin
+    // et le bilan du propriétaire : trois écrans, un seul calcul.
+    const indice = await dernierIcDeLaBande(pool, bande);
+
     res.json({
       ...bande,
+      ic: indice,
       mortalite_totale: mortaliteTotale,
       ventes_totales: ventesTotales,
       sujets_restants: sujetsRestants,

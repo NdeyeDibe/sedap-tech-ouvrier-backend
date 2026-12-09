@@ -115,4 +115,49 @@ async function icaDeLaBande(pool, bande) {
   return base;
 }
 
-module.exports = { icaDeLaBande };
+/**
+ * Le DERNIER indice connu d'une bande, ou null.
+ *
+ * Les écrans de résumé — bandeau de la fiche admin, bandeau du
+ * propriétaire, tableau de bord du responsable — n'ont pas besoin de
+ * l'historique des pesées : ils affichent un chiffre et sa couleur. Ils
+ * passent donc par ici plutôt que de recevoir toute la liste et d'en
+ * garder la dernière ligne, chacun à sa façon.
+ *
+ * `absence` dit POURQUOI il n'y a pas de chiffre, pour que l'écran
+ * écrive la bonne phrase au lieu d'un tiret muet :
+ *   "poids"   — poids des poussins à l'arrivée non renseigné
+ *   "pesee"   — aucune pesée enregistrée pour l'instant
+ *   "aliment" — des pesées, mais aucun aliment saisi : l'indice divise
+ *               une quantité d'aliment, il n'y a rien à diviser
+ *   "gain"    — le poids moyen n'a pas encore dépassé celui de l'arrivée
+ *
+ * Ces quatre cas se ressemblent à l'écran et ne se corrigent pas du tout
+ * pareil : dire « aucune pesée » à qui vient d'en saisir une l'enverrait
+ * chercher au mauvais endroit.
+ */
+async function dernierIcDeLaBande(pool, bande) {
+  const complet = await icaDeLaBande(pool, bande);
+  const derniere = [...complet.pesees].reverse().find((p) => p.ica != null);
+  if (!derniere) {
+    const sansIndice =
+      complet.poidsInitialG == null
+        ? "poids"
+        : complet.pesees.length === 0
+          ? "pesee"
+          : complet.pesees.every((p) => !(p.alimentKg > 0))
+            ? "aliment"
+            : "gain";
+    return { ic: null, absence: sansIndice };
+  }
+  return {
+    ic: derniere.ica,
+    cible: derniere.cible,
+    statut: derniere.statut,
+    jour: derniere.jour,
+    referentielParDefaut: complet.referentielParDefaut,
+    absence: null,
+  };
+}
+
+module.exports = { icaDeLaBande, dernierIcDeLaBande };

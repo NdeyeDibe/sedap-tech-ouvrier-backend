@@ -39,6 +39,10 @@ const REQUETE_FERME = `
     b.poussins_commandes,
     b.poussins_recus,
     b.morts_a_larrivee,
+    -- De quoi calculer l'indice de conversion sans seconde requête :
+    -- la souche donne l'objectif, le poids d'arrivée donne le gain.
+    b.souche,
+    b.poids_reception_g,
     e.morts,
     e.vendus,
     e.restant,

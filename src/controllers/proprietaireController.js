@@ -1,4 +1,5 @@
 const pool = require("../db/pool");
+const { dernierIcDeLaBande } = require("../services/icaBande");
 const { nomStockAffiche } = require("../utils/nomsStock");
 const { correctionLisible, ACTIONS_VISIBLES } = require("../utils/corrections");
 const { joursDeLaBande } = require("../services/joursSaisie");
@@ -293,6 +294,11 @@ async function detailPoulailler(req, res) {
       pool.query(REQUETE_CORRECTIONS, [ligne.bande_id, ACTIONS_VISIBLES]),
     ]);
 
+    // Le dernier indice de conversion de la bande en cours, pour le
+    // bandeau vert — même service que la fiche admin et le bilan. La
+    // ligne vient d'une vue : le service accepte bande_id comme id.
+    const indice = await dernierIcDeLaBande(pool, ligne);
+
     res.json({
       id: ligne.poulailler_id,
       nom: ligne.poulailler_nom,
@@ -302,6 +308,9 @@ async function detailPoulailler(req, res) {
 
       bandeActive: {
         id: ligne.bande_id,
+        // Le dernier indice de conversion, au même niveau que les
+        // vivants et la mortalité (Mengué, 9 déc. 2026).
+        ic: indice,
         numero: ligne.bande_numero,
         statut: ligne.statut,
         dateDebut: ligne.date_debut,
