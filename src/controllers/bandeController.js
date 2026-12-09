@@ -3,6 +3,7 @@ const { obtenirPoulaillerOuvrier } = require("../utils/poulailler");
 const { getSujetsRestants } = require("./venteController");
 const { facturerOuverture } = require("../services/facturation");
 const { dernierIcDeLaBande } = require("../services/icaBande");
+const { echantillonAttendu } = require("../services/pesee");
 
 // Jour à partir duquel la vente peut s'ouvrir. Les premiers sujets atteignent
 // alors leur poids ; les autres suivront sur plusieurs jours.
@@ -228,6 +229,7 @@ async function bandeActive(req, res) {
     // jamais eu de rappel du tout.
     const resultatProgramme = await pool.query(
       `SELECT ordre, nom, type, jour_debut, jour_fin, produits,
+              poids_min_g, poids_max_g,
               date_prevue, date_limite, confirme, en_retard, date_faite,
               poids_mesure_g, dans_fourchette
          FROM programme_bandes WHERE bande_id = $1 ORDER BY ordre`,
@@ -243,6 +245,12 @@ async function bandeActive(req, res) {
         jourDebut: a.jour_debut,
         jourFin: dernierJour,
         produits: a.produits ?? [],
+        // La fourchette de poids attendue, pour les actes de pesage.
+        // Elle était écrite en dur dans l'application (lib/pesageTable) :
+        // les huit nouveaux jours n'y figuraient pas, et le jour où SEDAP
+        // change une fourchette, l'écran affichait toujours l'ancienne.
+        poidsMinG: a.poids_min_g,
+        poidsMaxG: a.poids_max_g,
         confirme: a.confirme,
         enRetard: a.en_retard,
         dateFaite: a.date_faite,
@@ -268,9 +276,16 @@ async function bandeActive(req, res) {
     // et le bilan du propriétaire : trois écrans, un seul calcul.
     const indice = await dernierIcDeLaBande(pool, bande);
 
+    // Combien de sujets peser le jour d'une pesée. La règle est en base
+    // (echantillon_pesee) et voyage avec la bande : l'écran de pesée ne
+    // redemande rien, et le jour où Mengué change les seuils, personne
+    // n'a de table à corriger dans l'application.
+    const echantillon = await echantillonAttendu(sujetsRestants);
+
     res.json({
       ...bande,
       ic: indice,
+      pesee: echantillon,
       mortalite_totale: mortaliteTotale,
       ventes_totales: ventesTotales,
       sujets_restants: sujetsRestants,

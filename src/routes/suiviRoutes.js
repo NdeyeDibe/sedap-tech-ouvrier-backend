@@ -10,12 +10,7 @@ const {
   enregistrerProduitsUtilises,
   corrigerProduitUtilise,
 } = require("../controllers/suiviController");
-const {
-  lirePesee,
-  ajouterUnPoids,
-  supprimerUnPoids,
-  validerUnePesee,
-} = require("../controllers/peseeController");
+const { enregistrerUnePesee } = require("../controllers/peseeController");
 
 router.use(verifierToken);
 // Barrage de paiement : aucune écriture tant que la facture de la
@@ -28,17 +23,14 @@ router.post("/traitements", enregistrerTraitement);
 router.post("/pesages", enregistrerPesage);
 router.post("/produits-utilises", enregistrerProduitsUtilises);
 
-// LA PESÉE PAR ÉCHANTILLON (Mengué, 9 déc. 2026). Le responsable saisit
-// les poids un par un ; la moyenne et l'indice de conversion se
-// calculent tout seuls à la validation.
+// LA PESÉE PAR ÉCHANTILLON (Mengué, 9 déc. 2026). Le responsable pèse
+// les sujets un par un sur son téléphone ; la moyenne et l'indice de
+// conversion se calculent tout seuls à l'envoi.
 //
 // L'ancienne route /pesages reste en place le temps que le nouvel écran
 // soit déployé : sans elle, un téléphone qui n'a pas encore rechargé
 // l'application ne pourrait plus déclarer de pesage du tout.
-router.get("/pesees/:jour", lirePesee);
-router.post("/pesees/:jour/poids", ajouterUnPoids);
-router.delete("/pesees/:jour/poids/:rang", supprimerUnPoids);
-router.post("/pesees/:jour/valider", validerUnePesee);
+router.post("/pesees/:jour", enregistrerUnePesee);
 // Se reprendre dans la journée : le responsable corrige la quantité
 // qu'il vient de déclarer, ou la retire. Au-delà, c'est SEDAP.
 router.patch("/produits-utilises/:ligneId", corrigerProduitUtilise);
