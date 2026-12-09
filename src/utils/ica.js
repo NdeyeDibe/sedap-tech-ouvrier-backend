@@ -94,12 +94,15 @@ function statutIca(ica, cible) {
  * Volontairement sans diagnostic : le guide demande de ne jamais
  * conclure sur le seul ICA, et de renvoyer vers les vérifications.
  */
+// « IC » et non « ICA » : c'est le sigle que Mengué emploie sur le
+// terrain (9 déc. 2026). Les noms techniques du code gardent « ica »,
+// qu'il n'y avait aucune raison de renommer partout.
 const CONSEIL = {
-  vert: "L'ICA est dans la marge attendue pour cet âge. Vérifiez que le poids moyen suit aussi l'objectif.",
+  vert: "L'IC est dans la marge attendue pour cet âge. Vérifiez que le poids moyen suit aussi l'objectif.",
   orange:
-    "L'ICA dépasse légèrement l'objectif. Regardez le poids moyen, la qualité de l'aliment et l'accès à l'eau.",
+    "L'IC dépasse légèrement l'objectif. Regardez le poids moyen, la qualité de l'aliment et l'accès à l'eau.",
   rouge:
-    "L'ICA est nettement au-dessus de l'objectif. Vérifiez le poids moyen, l'aliment, l'accès à l'eau et aux mangeoires, la température, la ventilation et l'état sanitaire.",
+    "L'IC est nettement au-dessus de l'objectif. Vérifiez le poids moyen, l'aliment, l'accès à l'eau et aux mangeoires, la température, la ventilation et l'état sanitaire.",
 };
 
 module.exports = {
