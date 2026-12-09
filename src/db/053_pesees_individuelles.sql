@@ -73,12 +73,23 @@ INSERT INTO echantillon_pesee (effectif_min, effectif_max, minimum, conseille) V
   (5000, 9999, 100, NULL)
 ON CONFLICT (effectif_min) DO NOTHING;
 
--- Les pesages se numérotent désormais par leur jour : la liste reste
--- dans l'ordre quand on en intercale.
-UPDATE programme_sanitaire SET ordre = 100 + jour_debut WHERE type = 'pesage';
+-- LE NUMÉRO D'ORDRE N'EST QU'UN RANG D'AFFICHAGE, et il doit rester
+-- continu : c'est lui qui classe le programme à l'écran du responsable
+-- comme à celui de SEDAP. Rien d'autre ne s'y accroche — une pesée se
+-- rattache à son acte par le JOUR (`pesages.jour_bande`), un vaccin par
+-- son nom. On peut donc renuméroter sans rien perdre de l'historique.
+--
+-- Les nouveaux actes prennent d'abord un numéro libre, au-delà du
+-- dernier existant ; tout est reclassé ensuite dans l'ordre du
+-- calendrier. Leur donner directement « 100 + jour » cassait : la
+-- migration 011 avait déjà numéroté les anciens pesages 101 à 105, et
+-- le J4 serait tombé sur le 104 du J28 (clé en double sur
+-- programme_actes_bande, migration refusée, API qui ne démarre plus).
 
 INSERT INTO programme_sanitaire (ordre, nom, type, jour_debut)
-SELECT 100 + j.jour, 'Pesage', 'pesage', j.jour
+SELECT (SELECT coalesce(max(ordre), 0) FROM programme_sanitaire)
+         + row_number() OVER (ORDER BY j.jour),
+       'Pesage', 'pesage', j.jour
   FROM (VALUES (1), (4), (11), (18), (25), (32), (39), (42),
                (46), (49), (53), (56), (60)) AS j(jour)
  WHERE NOT EXISTS (
@@ -86,10 +97,16 @@ SELECT 100 + j.jour, 'Pesage', 'pesage', j.jour
           WHERE ps.type = 'pesage' AND ps.jour_debut = j.jour
        );
 
--- Les bandes en cours : seulement les jours encore à venir.
+-- Les bandes en cours : seulement les jours encore à venir. Ajouter J4 à
+-- une bande au J30 ne ferait qu'afficher un acte en retard que personne
+-- ne peut plus faire.
 INSERT INTO programme_actes_bande
   (bande_id, ordre, nom, type, jour_debut, jour_fin, produits, administration, poids_min_g, poids_max_g)
-SELECT b.id, ps.ordre, ps.nom, ps.type, ps.jour_debut, ps.jour_fin,
+SELECT b.id,
+       (SELECT coalesce(max(pa.ordre), 0)
+          FROM programme_actes_bande pa WHERE pa.bande_id = b.id)
+         + row_number() OVER (PARTITION BY b.id ORDER BY ps.jour_debut),
+       ps.nom, ps.type, ps.jour_debut, ps.jour_fin,
        ps.produits, ps.administration, ps.poids_min_g, ps.poids_max_g
   FROM bandes b
   CROSS JOIN programme_sanitaire ps
@@ -102,3 +119,32 @@ SELECT b.id, ps.ordre, ps.nom, ps.type, ps.jour_debut, ps.jour_fin,
             AND pa.type = 'pesage'
             AND pa.jour_debut = ps.jour_debut
        );
+
+-- Reclassement, même règle que l'écran « programme » de SEDAP
+-- (adminProgrammeController.reordonner) : jour, puis type, puis nom.
+--
+-- En deux passes dans les deux tables : l'unicité du numéro interdit de
+-- croiser deux valeurs en une seule mise à jour, le décalage de 1000
+-- libère la plage basse le temps de l'opération.
+WITH classe AS (
+  SELECT id, row_number() OVER (ORDER BY jour_debut, type, nom) AS rang
+    FROM programme_sanitaire
+)
+UPDATE programme_sanitaire ps
+   SET ordre = classe.rang + 1000
+  FROM classe WHERE classe.id = ps.id;
+
+UPDATE programme_sanitaire SET ordre = ordre - 1000;
+
+WITH classe AS (
+  SELECT bande_id, ordre,
+         row_number() OVER (PARTITION BY bande_id
+                                ORDER BY jour_debut, type, nom) AS rang
+    FROM programme_actes_bande
+)
+UPDATE programme_actes_bande pa
+   SET ordre = classe.rang + 1000
+  FROM classe
+ WHERE classe.bande_id = pa.bande_id AND classe.ordre = pa.ordre;
+
+UPDATE programme_actes_bande SET ordre = ordre - 1000;
