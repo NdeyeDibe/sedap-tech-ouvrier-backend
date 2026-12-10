@@ -94,6 +94,22 @@ async function listesPubliques(req, res) {
     const sortie = Object.fromEntries(Object.keys(LISTES).map((cle) => [cle, []]));
     for (const r of rows) sortie[r.liste]?.push(r.valeur);
 
+    // Combien de sujets peser selon la taille de la bande. Ce n'est pas
+    // une liste de référence au sens de SEDAP (personne ne la modifie
+    // depuis l'admin), mais elle voyage avec elles : l'écran « Nouvelle
+    // bande » en a besoin AVANT que la bande existe, et le responsable
+    // peut la créer sans réseau — le cache de lecture la lui garde.
+    const { rows: tranches } = await pool.query(
+      `SELECT effectif_min, effectif_max, minimum, conseille
+         FROM echantillon_pesee ORDER BY effectif_min`
+    );
+    sortie.echantillon_pesee = tranches.map((t) => ({
+      effectifMin: Number(t.effectif_min),
+      effectifMax: t.effectif_max === null ? null : Number(t.effectif_max),
+      minimum: Number(t.minimum),
+      conseille: t.conseille === null ? null : Number(t.conseille),
+    }));
+
     res.json(sortie);
   } catch (erreur) {
     console.error("Erreur lecture des listes publiques :", erreur);

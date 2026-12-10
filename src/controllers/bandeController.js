@@ -3,14 +3,29 @@ const { obtenirPoulaillerOuvrier } = require("../utils/poulailler");
 const { getSujetsRestants } = require("./venteController");
 const { facturerOuverture } = require("../services/facturation");
 const { dernierIcDeLaBande } = require("../services/icaBande");
-const { echantillonAttendu } = require("../services/pesee");
+const { echantillonAttendu, enregistrerPesee } = require("../services/pesee");
 
 // Jour à partir duquel la vente peut s'ouvrir. Les premiers sujets atteignent
 // alors leur poids ; les autres suivront sur plusieurs jours.
 const JOUR_OUVERTURE_VENTE = 25;
 
 async function creerBande(req, res) {
-  const { poussinsCommandes, poussinsRecus, mortsALArrivee, souche, poidsReceptionG } = req.body;
+  const { poussinsCommandes, poussinsRecus, mortsALArrivee, souche } = req.body;
+
+  // LE POIDS DU J1 EST UNE PESÉE, PLUS UNE MOYENNE TAPÉE (Mengué, 9 déc.
+  // 2026). Le responsable pèse les poussins un par un ; la moyenne est
+  // calculée ici. C'est ce poids qui sert de point de départ à l'indice
+  // de conversion — une moyenne mal calculée à la réception fausse
+  // l'indice de toute la bande, sans que rien ne le signale.
+  //
+  // `poidsReceptionG` reste accepté : un téléphone qui n'a pas encore
+  // rechargé l'application envoie encore l'ancien champ, et il doit
+  // pouvoir démarrer sa bande.
+  const poidsJ1 = Array.isArray(req.body.poidsJ1) ? req.body.poidsJ1.map(Number) : null;
+  const poidsReceptionG =
+    poidsJ1 && poidsJ1.length > 0
+      ? Math.round(poidsJ1.reduce((t, p) => t + p, 0) / poidsJ1.length)
+      : req.body.poidsReceptionG;
 
   // Qui a payé les poussins (migration 019), comme pour une réception de
   // stock : l'ouvrier saisit alors le prix d'un poussin et la provenance ;
@@ -41,6 +56,9 @@ async function creerBande(req, res) {
   }
   if (parOuvrier && !(prixUnitairePoussin > 0)) {
     return res.status(400).json({ erreur: "Le prix d'un poussin est obligatoire." });
+  }
+  if (poidsJ1 && poidsJ1.some((p) => !Number.isFinite(p) || p <= 0 || p > 10000)) {
+    return res.status(400).json({ erreur: "Un des poids est invalide." });
   }
 
   try {
@@ -96,6 +114,19 @@ async function creerBande(req, res) {
       });
     }
 
+    // Assez de sujets pesés pour la taille de la bande ? L'écran le
+    // vérifie déjà, mais c'est ici que la règle fait foi.
+    if (poidsJ1) {
+      const effectif = Number(poussinsRecus) - Number(mortsALArrivee);
+      const { minimum } = await echantillonAttendu(effectif);
+      if (poidsJ1.length < minimum) {
+        return res.status(400).json({
+          erreur: `Il faut peser au moins ${minimum} poussins. Vous en avez ${poidsJ1.length}.`,
+          minimum,
+        });
+      }
+    }
+
     const resultatNumero = await pool.query(
       "SELECT COALESCE(MAX(numero), 0) + 1 AS prochain_numero FROM bandes WHERE poulailler_id = $1",
       [poulaillerId]
@@ -117,6 +148,26 @@ async function creerBande(req, res) {
         Number(poidsReceptionG), payePar, prixUnitairePoussin,
       ]
     );
+
+    // La pesée du J1, quand le responsable a pesé les poussins : les
+    // poids un par un, et l'acte « Pesage » du J1 marqué fait.
+    //
+    // Hors transaction, comme la facture : la bande existe déjà et ses
+    // poussins sont dans le poulailler. Perdre le détail d'une pesée
+    // serait regrettable ; refuser la bande pour ça serait pire.
+    if (poidsJ1) {
+      try {
+        // Même chemin que la pesée d'un jour ordinaire : une seule façon
+        // d'enregistrer une pesée dans toute la plateforme, y compris la
+        // fourchette du J1 le jour où Mengué en donnera une.
+        await enregistrerPesee(resultat.rows[0].id, 1, poidsJ1);
+      } catch (erreurPesee) {
+        console.error(
+          `Pesée du J1 non enregistrée pour la bande ${resultat.rows[0].id} :`,
+          erreurPesee.message
+        );
+      }
+    }
 
     // La facture de la bande, émise à l'ouverture (paiement d'avance).
     //
