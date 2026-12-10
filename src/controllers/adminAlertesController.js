@@ -26,6 +26,8 @@ const GRAVITE = { surveiller: 1, urgent: 2 };
 // libellés reprennent ceux des alertes elles-mêmes (utils/alertes.js).
 const TYPES = [
   ["mortalite", "Mortalité"],
+  ["croissance", "Croissance en retard"],
+  ["conversion", "Trop d'aliment par kilo"],
   ["aliment", "Stock aliment"],
   ["vaccination", "Vaccination"],
   ["pesage", "Pesage"],

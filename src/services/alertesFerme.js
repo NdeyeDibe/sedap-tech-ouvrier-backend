@@ -1,6 +1,12 @@
 const pool = require("../db/pool");
 const { alertesBande, statutBande, kgDistribues, niveauLePlusGrave } = require("../utils/alertes");
 const { seuilsActuels } = require("./seuils");
+const { soucheReferentiel, calculerIca, statutIca } = require("../utils/ica");
+
+const KG_PAR_SAC_ALIMENT = 50;
+// Aucun sac d'aliment de 50 kg ne se vend en dessous : en dessous, c'est
+// un prix au kilo saisi avant la correction de novembre 2026.
+const PRIX_SAC_PLANCHER = 2000;
 
 // État courant des poulaillers d'un propriétaire — ou de toutes les fermes
 // pour l'admin SEDAP —, alertes comprises.
@@ -43,6 +49,45 @@ const REQUETE_FERME = `
     -- la souche donne l'objectif, le poids d'arrivée donne le gain.
     b.souche,
     b.poids_reception_g,
+
+    -- La dernière pesée, avec de quoi juger la croissance ET l'indice de
+    -- conversion sans une requête de plus par bande. Le tableau de bord
+    -- de SEDAP charge toutes les fermes d'un coup : une sous-requête par
+    -- poulailler se paie cher.
+    (SELECT json_build_object(
+              'jour', pe.jour_bande,
+              'poidsG', pe.poids_g,
+              'date', pe.date_saisie,
+              'poidsMinG', pa.poids_min_g,
+              'poidsMaxG', pa.poids_max_g,
+              'alimentKg', (SELECT coalesce(sum(sa.sacs * 50 + sa.kg_supplementaires), 0)
+                              FROM saisies_alimentation sa
+                             WHERE sa.bande_id = b.id
+                               AND sa.date_saisie - b.date_debut::date + 1 <= pe.jour_bande),
+              'morts', (SELECT coalesce(sum(sm.mortalite), 0) FROM saisies_mortalite sm
+                         WHERE sm.bande_id = b.id
+                           AND sm.date_saisie - b.date_debut::date + 1 <= pe.jour_bande),
+              'vendus', (SELECT coalesce(sum(v.quantite), 0) FROM ventes v
+                          WHERE v.bande_id = b.id
+                            AND v.date_vente::date - b.date_debut::date + 1 <= pe.jour_bande))
+       FROM pesages pe
+       LEFT JOIN programme_actes_bande pa
+              ON pa.bande_id = pe.bande_id
+             AND pa.type = 'pesage'
+             AND pa.jour_debut = pe.jour_bande
+      WHERE pe.bande_id = b.id
+      ORDER BY pe.jour_bande DESC
+      LIMIT 1) AS derniere_pesee,
+
+    -- Prix du dernier sac de 50 kg reçu sur ce poulailler. C'est lui qui
+    -- transforme un écart en kilos en un montant que le propriétaire lit
+    -- sans calculer. Inconnu, l'alerte s'en tient aux kilos plutôt que
+    -- d'avancer un chiffre inventé.
+    (SELECT rf.prix_unitaire FROM receptions_ferme rf
+      WHERE rf.poulailler_id = pl.id AND rf.poste = 'aliment'
+        AND rf.prix_unitaire IS NOT NULL
+      ORDER BY rf.date_reception DESC
+      LIMIT 1) AS prix_sac_aliment,
     e.morts,
     e.vendus,
     e.restant,
@@ -204,7 +249,102 @@ const REQUETE_RETARDS = `
    ORDER BY ordre
 `;
 
-function construireBande(ligne, retards = []) {
+/**
+ * Ce que la dernière pesée dit de la croissance et du coût de l'aliment.
+ *
+ * Les deux alertes qui en sortent sont les seules à chiffrer ce qu'un
+ * écart COÛTE. C'est la demande de Mengué et des partenaires du 10 déc.
+ * 2026 : un propriétaire n'a que faire d'apprendre qu'une saisie manque,
+ * il veut savoir si sa bande lui rapportera moins que prévu.
+ *
+ * Rien n'est inventé : sans poids de réception, sans aliment déclaré ou
+ * sans cible au référentiel, on ne renvoie rien plutôt qu'un chiffre
+ * approximatif — une alerte fausse coûte plus cher que pas d'alerte.
+ */
+function lectureDeLaPesee(ligne, cibles) {
+  const pesee = ligne.derniere_pesee;
+  const poidsInitialG = ligne.poids_reception_g;
+  if (!pesee || poidsInitialG == null) return { croissance: null, conversion: null };
+
+  const poidsG = Number(pesee.poidsG);
+  const jour = Number(pesee.jour);
+  const effectif =
+    Number(ligne.poussins_recus) -
+    Number(ligne.morts_a_larrivee ?? 0) -
+    Number(pesee.morts) -
+    Number(pesee.vendus);
+
+  // Le prix du kilo d'aliment, quand une réception l'a donné.
+  //
+  // Le prix saisi est celui d'UN SAC de 50 kg (règle de la maison : le
+  // responsable compte des sacs, le serveur convertit). Les réceptions
+  // d'avant la correction de novembre 2026 portaient parfois un prix au
+  // kilo ; un sac à moins de PRIX_SAC_PLANCHER est forcément l'une
+  // d'elles, et on préfère ne pas chiffrer plutôt qu'annoncer un montant
+  // cinquante fois trop petit.
+  const prixSac = ligne.prix_sac_aliment == null ? null : Number(ligne.prix_sac_aliment);
+  const prixKg =
+    prixSac !== null && prixSac >= PRIX_SAC_PLANCHER ? prixSac / KG_PAR_SAC_ALIMENT : null;
+
+  // CROISSANCE : seulement sous la borne BASSE. Un poulet trop lourd
+  // n'est pas un problème pour celui qui le vend.
+  let croissance = null;
+  if (pesee.poidsMinG != null && poidsG < Number(pesee.poidsMinG)) {
+    const manqueG = Number(pesee.poidsMinG) - poidsG;
+    const cible = cibles.get(`${soucheReferentiel(ligne.souche).referentiel}|${jour}`);
+    // Ce que coûterait le rattrapage : les kilos manquants sur toute la
+    // bande, payés au tarif NORMAL de la souche (l'indice cible), pas au
+    // tarif dégradé — on chiffre le retard, pas la mauvaise conduite.
+    const kgManquants = (manqueG / 1000) * effectif;
+    const alimentKg = cible ? kgManquants * cible.cible : null;
+    croissance = {
+      jour,
+      poidsG,
+      poidsMinG: Number(pesee.poidsMinG),
+      poidsMaxG: pesee.poidsMaxG == null ? null : Number(pesee.poidsMaxG),
+      manqueG,
+      alimentKg: alimentKg === null ? null : Math.round(alimentKg),
+      cout: alimentKg !== null && prixKg !== null ? Math.round(alimentKg * prixKg) : null,
+      date: pesee.date,
+    };
+  }
+
+  // CONVERSION : l'aliment qu'il a fallu pour un kilo de poulet, contre
+  // l'objectif de la souche au même jour.
+  let conversion = null;
+  const alimentKg = Number(pesee.alimentKg);
+  const ic = calculerIca({
+    alimentKg,
+    effectifVivant: effectif,
+    poidsMoyenG: poidsG,
+    poidsInitialG: Number(poidsInitialG),
+  });
+  const cible = cibles.get(`${soucheReferentiel(ligne.souche).referentiel}|${jour}`);
+  const statut = statutIca(ic, cible?.cible ?? null);
+
+  if (ic !== null && cible && (statut === "orange" || statut === "rouge")) {
+    // Le surcoût est une soustraction, pas une estimation : l'aliment
+    // réellement consommé moins celui qu'il aurait fallu pour le même
+    // poids produit.
+    const gainKg = (effectif * (poidsG - Number(poidsInitialG))) / 1000;
+    const alimentNormalKg = cible.cible * gainKg;
+    const surcoutKg = Math.round(alimentKg - alimentNormalKg);
+    conversion = {
+      jour,
+      ic,
+      cible: cible.cible,
+      estimation: cible.estimation,
+      statut,
+      surcoutKg,
+      cout: prixKg === null ? null : Math.round(surcoutKg * prixKg),
+      date: pesee.date,
+    };
+  }
+
+  return { croissance, conversion };
+}
+
+function construireBande(ligne, retards = [], cibles = new Map()) {
   const vaccin = retards.find((r) => r.type === "vaccin");
   const pesage = retards.filter((r) => r.type === "pesage").pop();
 
@@ -240,6 +380,7 @@ function construireBande(ligne, retards = []) {
     sujetsSansPrix: Number(ligne.sujets_sans_prix ?? 0),
     aChiffrerDepuis: ligne.a_chiffrer_depuis,
     saisiesManquantes,
+    ...lectureDeLaPesee(ligne, cibles),
   };
 }
 
@@ -271,6 +412,19 @@ async function charger(parametres) {
   ]);
 
   const bandeIds = rows.filter((l) => l.bande_id).map((l) => l.bande_id);
+
+  // Les objectifs d'indice de conversion, chargés une fois pour toutes
+  // les fermes : 90 lignes, contre une requête par bande si on passait
+  // par le service de l'indice.
+  const { rows: referentiel } = await pool.query(
+    "SELECT souche, jour, cible, estimation FROM referentiel_ica"
+  );
+  const cibles = new Map(
+    referentiel.map((r) => [
+      `${r.souche}|${Number(r.jour)}`,
+      { cible: Number(r.cible), estimation: r.estimation === true },
+    ])
+  );
 
   const retardsParBande = {};
   if (bandeIds.length > 0) {
@@ -406,7 +560,7 @@ async function charger(parametres) {
       };
     }
 
-    const bande = construireBande(ligne, retardsParBande[ligne.bande_id]);
+    const bande = construireBande(ligne, retardsParBande[ligne.bande_id], cibles);
     const alertes = [...alertesCompte, ...chaleur, ...surcharge, ...vaccinCourt, ...alertesBande(bande)];
     return {
       ...ligne,

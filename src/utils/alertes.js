@@ -141,6 +141,18 @@ function aChiffrerBande(bande, maintenant = new Date()) {
   return { elements, jours };
 }
 
+// Les nombres comme on les lit au Sénégal : 1 250, 190 000.
+const nombre = (n) => Math.round(n).toLocaleString("fr-FR");
+// Un indice s'écrit avec deux décimales et une virgule : 1,65.
+const indice = (n) => n.toFixed(2).replace(".", ",");
+
+// Un montant qu'on annonce comme un ordre de grandeur, pas comme une
+// facture : on arrondit au millier dès qu'on dépasse 10 000 F.
+function montant(fcfa) {
+  const arrondi = fcfa >= 10000 ? Math.round(fcfa / 1000) * 1000 : Math.round(fcfa / 100) * 100;
+  return `${nombre(arrondi)} F`;
+}
+
 // Alertes actives d'une bande, de la plus grave à la plus calme.
 //
 // Chaque alerte porte une « cle » stable : c'est elle qui permet de ne
@@ -182,6 +194,57 @@ function alertesBande(bande) {
         message: `${bande.prochainVaccin.nom} non confirmé à J${bande.prochainVaccin.jour}`,
       });
     }
+  }
+
+  // CE QUE L'ÉCART COÛTE (Mengué et les partenaires, 10 déc. 2026).
+  //
+  // Les alertes disaient ce qui s'était passé, jamais ce que ça coûtait :
+  // « pas de valeur ajoutée » pour un propriétaire, qui n'a pas à relancer
+  // un responsable — c'est le métier de SEDAP — mais qui a tout à savoir
+  // si sa bande va lui rapporter moins que prévu.
+  //
+  // La clé porte le jour de la pesée : l'alerte se renouvelle à chaque
+  // pesage, au lieu de revenir à l'identique tous les matins jusqu'à ce
+  // que plus personne ne la lise.
+  if (bande.croissance) {
+    const c = bande.croissance;
+    const fourchette = c.poidsMaxG ? `${nombre(c.poidsMinG)} à ${nombre(c.poidsMaxG)} g` : `${nombre(c.poidsMinG)} g`;
+    const rattrapage =
+      c.cout !== null
+        ? ` Rattraper ce retard demande ≈ ${nombre(c.alimentKg)} kg d'aliment, soit ≈ ${montant(c.cout)}.`
+        : c.alimentKg !== null
+          ? ` Rattraper ce retard demande ≈ ${nombre(c.alimentKg)} kg d'aliment.`
+          : "";
+    alertes.push({
+      type: "croissance",
+      cle: `J${c.jour}`,
+      niveau: NIVEAU.URGENT,
+      titre: "Croissance en retard",
+      message:
+        `${nombre(c.poidsG)} g au jour ${c.jour}, attendu ${fourchette}. ` +
+        `Il manque ${nombre(c.manqueG)} g par sujet.${rattrapage}`,
+      depuis: c.date,
+    });
+  }
+
+  if (bande.conversion) {
+    const k = bande.conversion;
+    const ecart = k.ic - k.cible;
+    const surcout =
+      k.cout !== null
+        ? ` ≈ ${nombre(k.surcoutKg)} kg d'aliment de plus que nécessaire, soit ≈ ${montant(k.cout)}.`
+        : ` ≈ ${nombre(k.surcoutKg)} kg d'aliment de plus que nécessaire.`;
+    alertes.push({
+      type: "conversion",
+      cle: `J${k.jour}`,
+      niveau: k.statut === "rouge" ? NIVEAU.URGENT : NIVEAU.SURVEILLER,
+      titre: "Trop d'aliment par kilo",
+      message:
+        `Indice ${indice(k.ic)} au jour ${k.jour}, objectif ${indice(k.cible)}` +
+        `${k.estimation ? " (objectif estimé)" : ""}. ` +
+        `Chaque kilo de poulet coûte ${indice(ecart)} kg d'aliment de plus.${surcout}`,
+      depuis: k.date,
+    });
   }
 
   // Pesage oublié : à surveiller, pas urgent — il ne met pas les sujets en
