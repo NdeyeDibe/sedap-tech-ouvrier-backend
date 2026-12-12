@@ -721,6 +721,11 @@ async function detailBandeAdmin(req, res) {
         poidsMinG: p.poids_min_g === null ? null : Number(p.poids_min_g),
         poidsMaxG: p.poids_max_g === null ? null : Number(p.poids_max_g),
         dansFourchette: p.dans_fourchette,
+        // Les jours réellement donnés. « Vitamine / Antistress J1 à J5 »
+        // est un traitement de cinq jours ; le responsable en donne
+        // parfois trois. SEDAP doit lire lesquels, pas seulement « fait »
+        // (Mengué, 12 déc. 2026).
+        joursFaits: (p.jours_faits ?? []).map(Number),
       })),
 
       depenses: {

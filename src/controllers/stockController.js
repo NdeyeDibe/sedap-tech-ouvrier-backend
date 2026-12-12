@@ -16,7 +16,9 @@ async function listerStock(req, res) {
     }
 
     const resultat = await pool.query(
-      `SELECT sp.id, sp.produit_id, sp.variante_id, sp.nom, sp.unite, sp.quantite
+      `SELECT sp.id, sp.produit_id, sp.variante_id, sp.nom, sp.unite, sp.quantite,
+              EXISTS (SELECT 1 FROM pots_entames pe
+                       WHERE pe.stock_produit_id = sp.id AND pe.ferme_le IS NULL) AS pot_entame
        FROM stock_produits sp
        WHERE sp.poulailler_id = $1
        ORDER BY sp.produit_id, sp.variante_id`,
@@ -163,9 +165,12 @@ async function listerAutresProduits(req, res) {
     // de reprendre un produit qui n'a rien à y faire.
     const categorie = req.query.categorie === "desinfectant" ? "desinfectant" : "medicament";
     const resultat = await pool.query(
-      `SELECT * FROM stock_autres_produits
-         WHERE poulailler_id = $1 AND categorie = $2
-         ORDER BY date_reception DESC`,
+      `SELECT sa.*,
+              EXISTS (SELECT 1 FROM pots_entames pe
+                       WHERE pe.stock_autre_produit_id = sa.id AND pe.ferme_le IS NULL) AS pot_entame
+         FROM stock_autres_produits sa
+         WHERE sa.poulailler_id = $1 AND sa.categorie = $2
+         ORDER BY sa.date_reception DESC`,
       [poulaillerId, categorie]
     );
     // L'unité est stockée en code — « l » — et lue en toutes lettres —

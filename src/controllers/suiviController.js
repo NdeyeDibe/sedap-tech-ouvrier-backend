@@ -252,6 +252,24 @@ async function enregistrerVaccination(req, res) {
  * un anticoccidien à J18-J20 et il n'en existe aucun au catalogue — il
  * s'achète en pharmacie.
  */
+/**
+ * LE POT ENTAMÉ (Mengué, 12 déc. 2026).
+ *
+ * Une vitamine se vend en pot d'un kilo. Sur un traitement de cinq
+ * jours on entame le pot sans le finir, et personne ne sait dire combien
+ * de grammes il a versé — on le lui demandait pourtant, d'où les
+ * quantités fausses relevées dans le stock.
+ *
+ * Désormais le pot sort du stock EN ENTIER le jour où il est ouvert, et
+ * il est imputé à la bande qui l'ouvre. Les jours suivants, le
+ * responsable déclare l'acte et rien ne bouge dans le stock : le pot est
+ * déjà sorti. Il ne répond qu'à une question, au moment où il a le pot
+ * en main — celui-ci ou un nouveau — et jamais en grammes.
+ *
+ * Si un reste sert plus tard à une autre bande, cette bande-là ne le
+ * repaie pas. C'est une imprécision assumée : la seule façon de faire
+ * mieux serait de demander des grammes.
+ */
 async function enregistrerTraitement(req, res) {
   const { bandeId } = req.params;
   const { jourBande, acteNom, quantite } = req.body;
@@ -259,12 +277,21 @@ async function enregistrerTraitement(req, res) {
   const produitId = req.body.produitId ?? null;
   const varianteId = req.body.varianteId ?? null;
   const autreProduitId = req.body.autreProduitId ?? null;
+  // 'nouveau' : il ouvre un pot, qui sort du stock.
+  // 'entame'  : il continue celui qui est ouvert, rien ne sort.
+  // absent    : ancienne application, qui envoie encore une quantité.
+  const pot = req.body.pot ?? null;
 
   if (!jourBande || !acteNom) {
     return res.status(400).json({ erreur: "jourBande et acteNom sont requis." });
   }
-  const quantiteNombre = Number(quantite);
-  if (!Number.isFinite(quantiteNombre) || quantiteNombre <= 0) {
+  if (pot && pot !== "nouveau" && pot !== "entame") {
+    return res.status(400).json({ erreur: "Réponse inattendue sur le pot." });
+  }
+  // Un pot ouvert sort en un exemplaire ; un pot déjà entamé ne fait rien
+  // sortir du tout.
+  const quantiteNombre = pot ? (pot === "nouveau" ? 1 : 0) : Number(quantite);
+  if (!pot && (!Number.isFinite(quantiteNombre) || quantiteNombre <= 0)) {
     return res.status(400).json({ erreur: "La quantité utilisée est requise." });
   }
 
@@ -305,16 +332,18 @@ async function enregistrerTraitement(req, res) {
         throw { statut: 400, message: "Produit introuvable dans votre stock." };
       }
       const stock = trouve.rows[0];
-      if (Number(stock.quantite) < quantiteNombre) {
+      if (quantiteNombre > 0 && Number(stock.quantite) < quantiteNombre) {
         throw {
           statut: 409,
           message: `Stock insuffisant : il reste ${stock.quantite} de ${stock.nom}.`,
         };
       }
-      await client.query(
-        "UPDATE stock_autres_produits SET quantite = quantite - $1 WHERE id = $2",
-        [quantiteNombre, stock.id]
-      );
+      if (quantiteNombre > 0) {
+        await client.query(
+          "UPDATE stock_autres_produits SET quantite = quantite - $1 WHERE id = $2",
+          [quantiteNombre, stock.id]
+        );
+      }
       stockAutreId = stock.id;
     } else {
       if (!produitId || !varianteId) {
@@ -329,17 +358,46 @@ async function enregistrerTraitement(req, res) {
         throw { statut: 400, message: `Produit inconnu : ${produitId}.${varianteId}` };
       }
       const stock = trouve.rows[0];
-      if (Number(stock.quantite) < quantiteNombre) {
+      if (quantiteNombre > 0 && Number(stock.quantite) < quantiteNombre) {
         throw {
           statut: 409,
           message: `Stock insuffisant : il reste ${stock.quantite} ${stock.nom}.`,
         };
       }
-      await client.query("UPDATE stock_produits SET quantite = quantite - $1 WHERE id = $2", [
-        quantiteNombre,
-        stock.id,
-      ]);
+      if (quantiteNombre > 0) {
+        await client.query("UPDATE stock_produits SET quantite = quantite - $1 WHERE id = $2", [
+          quantiteNombre,
+          stock.id,
+        ]);
+      }
       stockProduitId = stock.id;
+    }
+
+    // Le pot : on referme celui d'avant, on ouvre le nouveau. Fermer
+    // d'abord est ce qui rattrape l'oubli — le responsable qui a vidé un
+    // pot sans le dire le signale implicitement en en ouvrant un autre.
+    const colonnePot = stockProduitId ? "stock_produit_id" : "stock_autre_produit_id";
+    const produitPotId = stockProduitId ?? stockAutreId;
+
+    if (pot === "nouveau") {
+      await client.query(
+        `UPDATE pots_entames SET ferme_le = CURRENT_DATE
+          WHERE ${colonnePot} = $1 AND ferme_le IS NULL`,
+        [produitPotId]
+      );
+      await client.query(
+        `INSERT INTO pots_entames (${colonnePot}, bande_id) VALUES ($1, $2)`,
+        [produitPotId, bandeId]
+      );
+    } else if (pot === "entame") {
+      const ouvert = await client.query(
+        `SELECT id FROM pots_entames
+          WHERE ${colonnePot} = $1 AND ferme_le IS NULL`,
+        [produitPotId]
+      );
+      if (ouvert.rows.length === 0) {
+        throw { statut: 409, message: "Aucun pot entamé pour ce produit." };
+      }
     }
 
     const insere = await client.query(
@@ -347,7 +405,17 @@ async function enregistrerTraitement(req, res) {
          (bande_id, jour_bande, vaccin_nom, stock_produit_id,
           stock_autre_produit_id, quantite_utilisee)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [bandeId, jourBande, acteNom, stockProduitId, stockAutreId, quantiteNombre]
+      [
+        bandeId,
+        jourBande,
+        acteNom,
+        stockProduitId,
+        stockAutreId,
+        // Rien n'est sorti du stock ce jour-là quand le pot était déjà
+        // ouvert : NULL, et non zéro, qui se lirait comme « on a mesuré
+        // zéro gramme ».
+        quantiteNombre > 0 ? quantiteNombre : null,
+      ]
     );
 
     // La SORTIE DE STOCK, en plus de l'acte. Le vaccin le faisait déjà ;
@@ -356,17 +424,24 @@ async function enregistrerTraitement(req, res) {
     // n'apparaissait nulle part sur la fiche de la bande, et il n'y avait
     // donc rien à corriger quand le responsable s'était trompé (relevé
     // par Mengué, 29 nov. 2026).
-    const colonneStock = stockProduitId ? "stock_produit_id" : "stock_autre_produit_id";
-    const ligneUtilisee = await client.query(
-      `INSERT INTO produits_utilises (bande_id, ${colonneStock}, quantite, date_saisie)
-       VALUES ($1, $2, $3, CURRENT_DATE) RETURNING id`,
-      [bandeId, stockProduitId ?? stockAutreId, quantiteNombre]
-    );
+    // Pas de sortie de stock le jour où l'on continue un pot déjà ouvert :
+    // il a été imputé à la bande le jour de son ouverture.
+    let ligneUtilisee = null;
+    if (quantiteNombre > 0) {
+      ligneUtilisee = await client.query(
+        `INSERT INTO produits_utilises (bande_id, ${colonnePot}, quantite, date_saisie)
+         VALUES ($1, $2, $3, CURRENT_DATE) RETURNING id`,
+        [bandeId, produitPotId, quantiteNombre]
+      );
+    }
 
     await client.query("COMMIT");
     // L'écran s'en sert pour proposer « je me suis trompé de quantité »
     // dans la foulée, sans faire relire toute la journée au responsable.
-    res.status(201).json({ ...insere.rows[0], ligne_utilisee_id: ligneUtilisee.rows[0].id });
+    res.status(201).json({
+      ...insere.rows[0],
+      ligne_utilisee_id: ligneUtilisee ? ligneUtilisee.rows[0].id : null,
+    });
   } catch (erreur) {
     await client.query("ROLLBACK");
     if (erreur.statut) {

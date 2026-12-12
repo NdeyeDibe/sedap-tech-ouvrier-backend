@@ -126,7 +126,8 @@ async function tableauDeBord(req, res) {
 const REQUETE_PROGRAMME = `
   SELECT ordre, nom, type, jour_debut, jour_fin,
          date_prevue, date_limite, confirme, date_faite, en_retard,
-         poids_mesure_g, poids_min_g, poids_max_g, dans_fourchette
+         poids_mesure_g, poids_min_g, poids_max_g, dans_fourchette,
+         jours_faits
     FROM programme_bandes
    WHERE bande_id = $1
    ORDER BY ordre

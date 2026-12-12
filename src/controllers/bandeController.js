@@ -282,13 +282,15 @@ async function bandeActive(req, res) {
       `SELECT ordre, nom, type, jour_debut, jour_fin, produits,
               poids_min_g, poids_max_g,
               date_prevue, date_limite, confirme, en_retard, date_faite,
-              poids_mesure_g, dans_fourchette
+              poids_mesure_g, dans_fourchette, jours_faits
          FROM programme_bandes WHERE bande_id = $1 ORDER BY ordre`,
       [bande.id]
     );
 
     const programme = resultatProgramme.rows.map((a) => {
       const dernierJour = a.jour_fin ?? a.jour_debut;
+      const joursFaits = (a.jours_faits ?? []).map(Number);
+      const surPlusieursJours = a.type === "traitement" && dernierJour > a.jour_debut;
       return {
         ordre: a.ordre,
         nom: a.nom,
@@ -307,14 +309,28 @@ async function bandeActive(req, res) {
         dateFaite: a.date_faite,
         poidsMesureG: a.poids_mesure_g,
         dansFourchette: a.dans_fourchette,
+        // Les jours où l'acte a été fait. Un vaccin en a un ; une
+        // vitamine de cinq jours, autant que de jours donnés.
+        joursFaits,
         // La règle des rappels (décision Ndeye, 22 nov. 2026) : la carte
         // s'affiche du premier au dernier jour de l'acte, et disparaît
         // dès qu'il est confirmé. Passé ce délai le responsable ne peut
         // plus rien déclarer — c'est SEDAP qui rattrape.
-        aFaireAujourdhui:
-          !a.confirme &&
-          bande.jour_actuel >= a.jour_debut &&
-          bande.jour_actuel <= dernierJour,
+        //
+        // UN TRAITEMENT QUI COURT SUR PLUSIEURS JOURS fait exception
+        // (Mengué, 12 déc. 2026) : « Vitamine / Antistress J1 à J5 »
+        // n'est pas une fenêtre dans laquelle choisir un jour, c'est un
+        // traitement de cinq jours. La carte revient donc chaque matin
+        // tant que la fenêtre dure, et ne s'efface que pour la journée
+        // déjà déclarée. Un vaccin, lui, se donne une fois : sa fenêtre
+        // reste un délai de rattrapage.
+        aFaireAujourdhui: surPlusieursJours
+          ? !joursFaits.includes(bande.jour_actuel) &&
+            bande.jour_actuel >= a.jour_debut &&
+            bande.jour_actuel <= dernierJour
+          : !a.confirme &&
+            bande.jour_actuel >= a.jour_debut &&
+            bande.jour_actuel <= dernierJour,
       };
     });
 
