@@ -154,8 +154,15 @@ async function connexion(req, res) {
       });
     }
 
+    // Code effacé par SEDAP après un oubli : ce n'est pas une erreur de
+    // saisie, c'est une étape normale. Le drapeau permet à l'application
+    // d'emmener le responsable créer son nouveau code au lieu de le
+    // laisser taper dans le vide devant un clavier qui refuse tout.
     if (!ouvrier.pin_hash) {
-      return res.status(409).json({ erreur: "Aucun code PIN défini pour ce compte. Créez-le d'abord." });
+      return res.status(409).json({
+        erreur: "Aucun code PIN défini pour ce compte. Créez-le d'abord.",
+        pinAbsent: true,
+      });
     }
 
     const pinCorrect = await bcrypt.compare(pin, ouvrier.pin_hash);
