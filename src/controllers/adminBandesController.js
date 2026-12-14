@@ -1555,7 +1555,165 @@ async function photosSaisieAdmin(req, res) {
   }
 }
 
+/**
+ * SUPPRIMER UNE BANDE (demande Ndeye, 14 déc. 2026).
+ *
+ * Un poulailler ne peut porter qu'une bande active : tant que celle-ci
+ * vit, aucune autre ne démarre. C'est voulu — on ne mène pas deux bandes
+ * de front dans le même bâtiment — mais il manquait la porte de sortie.
+ * Une bande créée par erreur, ou une bande de test, restait là pour
+ * toujours et bloquait le poulailler.
+ *
+ * Pourquoi SUPPRIMER plutôt que clôturer : une bande clôturée avec des
+ * sujets encore vivants dedans resterait dans les bilans, dans les
+ * statistiques et dans le calcul de l'indice de conversion, avec des
+ * recettes qui ne viendront jamais. Elle fausserait les moyennes de la
+ * ferme sans que personne ne comprenne pourquoi.
+ *
+ * Les garde-fous sont ceux de la suppression d'un poulailler : un motif,
+ * le numéro de la bande retapé, un refus net si de l'argent a été
+ * encaissé, et une trace au journal. Seule SEDAP peut le faire.
+ */
+async function apercuSuppressionBande(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ erreur: "Identifiant invalide." });
+
+  try {
+    const { rows } = await pool.query(
+      `SELECT b.id, b.numero, b.statut, b.poussins_recus,
+              pl.nom AS poulailler, f.nom AS ferme,
+              (current_date - b.date_debut::date + 1) AS jour,
+              (SELECT count(*) FROM saisies_mortalite s WHERE s.bande_id = b.id) AS saisies,
+              (SELECT count(*) FROM ventes v WHERE v.bande_id = b.id) AS ventes,
+              (SELECT count(*) FROM pesages pe WHERE pe.bande_id = b.id) AS pesees,
+              (SELECT count(*) FROM vaccinations v WHERE v.bande_id = b.id) AS traitements,
+              (SELECT count(*) FROM produits_utilises pu WHERE pu.bande_id = b.id) AS sorties_stock,
+              (SELECT count(*) FROM factures fa WHERE fa.bande_id = b.id) AS factures,
+              (SELECT coalesce(sum(p.montant), 0) FROM paiements p
+                 JOIN factures fa ON fa.id = p.facture_id
+                WHERE fa.bande_id = b.id) AS paiements
+         FROM bandes b
+         JOIN poulaillers pl ON pl.id = b.poulailler_id
+         JOIN fermes f ON f.id = pl.ferme_id
+        WHERE b.id = $1`,
+      [id]
+    );
+
+    const b = rows[0];
+    if (!b) return res.status(404).json({ erreur: "Bande introuvable." });
+
+    const paiements = Number(b.paiements);
+    res.json({
+      id: b.id,
+      numero: b.numero,
+      statut: b.statut,
+      jour: Number(b.jour),
+      poulailler: b.poulailler,
+      ferme: b.ferme,
+      detruit: {
+        saisies: Number(b.saisies),
+        ventes: Number(b.ventes),
+        pesees: Number(b.pesees),
+        traitements: Number(b.traitements),
+        sortiesStock: Number(b.sorties_stock),
+        factures: Number(b.factures),
+      },
+      // Le seul motif de refus absolu : de l'argent déjà encaissé.
+      bloquant: paiements > 0 ? { paiements } : null,
+    });
+  } catch (erreur) {
+    console.error("Erreur aperçu de suppression de la bande :", erreur);
+    res.status(500).json({ erreur: "Erreur serveur." });
+  }
+}
+
+async function supprimerBande(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ erreur: "Identifiant invalide." });
+
+  const motif = String(req.body.motif ?? "").trim();
+  const confirmation = String(req.body.confirmation ?? "").trim();
+  if (!motif) return res.status(400).json({ erreur: "Indiquez la raison de la suppression." });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const { rows } = await client.query(
+      `SELECT b.id, b.numero, b.poussins_recus, pl.nom AS poulailler, f.nom AS ferme,
+              (SELECT coalesce(sum(p.montant), 0) FROM paiements p
+                 JOIN factures fa ON fa.id = p.facture_id
+                WHERE fa.bande_id = b.id) AS paiements
+         FROM bandes b
+         JOIN poulaillers pl ON pl.id = b.poulailler_id
+         JOIN fermes f ON f.id = pl.ferme_id
+        WHERE b.id = $1
+          FOR UPDATE OF b`,
+      [id]
+    );
+
+    const bande = rows[0];
+    if (!bande) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ erreur: "Bande introuvable." });
+    }
+
+    // Le numéro retapé : un clic de trop ne doit jamais suffire à
+    // effacer des semaines de saisies.
+    if (confirmation !== String(bande.numero)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        erreur: `Pour confirmer, retapez le numéro de la bande : ${bande.numero}.`,
+      });
+    }
+
+    if (Number(bande.paiements) > 0) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        erreur:
+          `${Number(bande.paiements).toLocaleString("fr-FR")} F ont été encaissés sur cette ` +
+          `bande. Supprimer effacerait ces paiements. Traitez d'abord la facture.`,
+      });
+    }
+
+    // Ce que la bande a consommé n'est PAS rendu au stock : les sacs ont
+    // été ouverts, les vaccins injectés. Remettre ces quantités ferait
+    // mentir le stock bien plus gravement que de les laisser sorties.
+    await client.query("DELETE FROM bandes WHERE id = $1", [id]);
+    await client.query("COMMIT");
+
+    parAdmin(req, {
+      action: "bande_supprimee",
+      cibleType: "bande",
+      cibleId: id,
+      details: {
+        motif,
+        numero: bande.numero,
+        poulailler: bande.poulailler,
+        ferme: bande.ferme,
+        poussinsRecus: Number(bande.poussins_recus),
+      },
+    });
+
+    res.json({
+      supprime: id,
+      numero: bande.numero,
+      message:
+        `La bande n°${bande.numero} a été supprimée. ${bande.poulailler} est de nouveau libre : ` +
+        `le responsable peut y démarrer une bande.`,
+    });
+  } catch (erreur) {
+    await client.query("ROLLBACK");
+    console.error("Erreur suppression de la bande :", erreur);
+    res.status(500).json({ erreur: "Erreur serveur." });
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
+  apercuSuppressionBande,
+  supprimerBande,
   corrigerBande,
   corrigerSaisie,
   saisirJourneeOubliee,

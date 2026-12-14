@@ -28,6 +28,8 @@ const {
   detailBandeAdmin,
   photosSaisieAdmin,
   detailSaisieAdmin,
+  apercuSuppressionBande,
+  supprimerBande,
 } = require("../controllers/adminBandesController");
 const { corrigerVente, supprimerVente } = require("../controllers/adminVentesController");
 const {
@@ -231,6 +233,11 @@ router.post("/poulaillers/:id/ouvrier", creerOuvrierResponsable);
 // Correction des chiffres saisis par l'ouvrier (reçus, morts à l'arrivée…).
 router.get("/bandes/:id", detailBandeAdmin);
 router.patch("/bandes/:id", corrigerBande);
+// Défaire une bande : la créée par erreur, celle de test qui bloque le
+// poulailler. Réservé à l'administrateur principal, comme la
+// suppression d'un poulailler.
+router.get("/bandes/:id/suppression", apercuSuppressionBande);
+router.delete("/bandes/:id", exigerAdminPrincipal, supprimerBande);
 // Rattrape une faute de frappe sur une journée déjà verrouillée.
 router.patch("/bandes/:id/saisies/:date", corrigerSaisie);
 // POST = la journée n'existe pas encore (oubli) ; PATCH = elle existe et
