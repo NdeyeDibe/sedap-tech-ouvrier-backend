@@ -765,7 +765,12 @@ async function detailBandeAdmin(req, res) {
         nomManquant: r.origine === "autre" && !r.nom,
         id: r.id,
         poste: r.poste,
-        nom: r.nom,
+        // « Pot 1 kg » existe en vitamines, en antistress et en
+        // anticoccidien : seul, il ne dit pas ce qui a été reçu, et la
+        // liste des réceptions en alignait plusieurs identiques (relevé
+        // par Ndeye, 14 déc. 2026). La famille n'est ajoutée que
+        // lorsqu'elle est nécessaire.
+        nom: nomStockAffiche(r.produit_id, r.nom),
         unite: r.unite,
         quantite: Number(r.quantite),
         prixUnitaire: r.prix_unitaire === null ? null : Number(r.prix_unitaire),
@@ -788,7 +793,7 @@ async function detailBandeAdmin(req, res) {
       stock: stock.rows.map((s) => ({
         produitId: s.produit_id,
         varianteId: s.variante_id,
-        nom: s.nom,
+        nom: nomStockAffiche(s.produit_id, s.nom),
         unite: s.unite,
         quantite: Number(s.quantite),
       })),

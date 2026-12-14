@@ -95,15 +95,10 @@ async function historiqueBandes(req, res) {
 
 // ------------------------------------------------ détail d'un bilan
 
-const LIBELLE_POSTE = {
-  aliment: "Aliment",
-  gaz: "Gaz",
-  litiere: "Litière",
-  vitamines: "Vitamines",
-  antistress: "Antistress",
-  vaccin: "Médicaments & vaccins",
-  autres: "Autres produits",
-};
+// Une seule table de libellés pour toute la plateforme : la copie qui
+// vivait ici avait pris du retard et affichait « desinfectant » et
+// « anticoccidien » en brut au propriétaire (relevé le 14 déc. 2026).
+const { LIBELLE_POSTE } = require("./proprietaireController");
 
 async function detailBilan(req, res) {
   const { bandeId } = req.params;
