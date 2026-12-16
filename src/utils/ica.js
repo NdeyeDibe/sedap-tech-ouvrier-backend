@@ -105,6 +105,18 @@ const CONSEIL = {
     "L'IC est nettement au-dessus de l'objectif. Vérifiez le poids moyen, l'aliment, l'accès à l'eau et aux mangeoires, la température, la ventilation et l'état sanitaire.",
 };
 
+// La même recommandation, en une ligne, pour une notification : le
+// téléphone n'affiche que trois ou quatre lignes, et une alerte tronquée
+// au milieu d'une phrase ne sert personne (demande Mengué, 16 déc. 2026
+// — « surtout quand c'est pas bon »). Les vérifications sont celles du
+// conseil complet, dans le même ordre, sans rien y ajouter.
+const CONSEIL_COURT = {
+  vert: null,
+  orange: "À vérifier : le poids moyen, la qualité de l'aliment et l'accès à l'eau.",
+  rouge:
+    "À vérifier : l'aliment, l'accès à l'eau et aux mangeoires, la température, la ventilation et l'état sanitaire.",
+};
+
 module.exports = {
   MARGE_VERTE,
   MARGE_ORANGE,
@@ -113,4 +125,5 @@ module.exports = {
   calculerIca,
   statutIca,
   CONSEIL,
+  CONSEIL_COURT,
 };

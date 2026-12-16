@@ -222,7 +222,8 @@ function alertesBande(bande) {
       titre: "Croissance en retard",
       message:
         `${nombre(c.poidsG)} g au jour ${c.jour}, attendu ${fourchette}. ` +
-        `Il manque ${nombre(c.manqueG)} g par sujet.${rattrapage}`,
+        `Il manque ${nombre(c.manqueG)} g par sujet.${rattrapage} ` +
+        `À vérifier : la quantité distribuée, l'accès aux mangeoires et l'état sanitaire.`,
       depuis: c.date,
     });
   }
@@ -242,7 +243,8 @@ function alertesBande(bande) {
       message:
         `Indice ${indice(k.ic)} au jour ${k.jour}, objectif ${indice(k.cible)}` +
         `${k.estimation ? " (objectif estimé)" : ""}. ` +
-        `Chaque kilo de poulet coûte ${indice(ecart)} kg d'aliment de plus.${surcout}`,
+        `Chaque kilo de poulet coûte ${indice(ecart)} kg d'aliment de plus.${surcout}` +
+        `${k.conseil ? ` ${k.conseil}` : ""}`,
       depuis: k.date,
     });
   }

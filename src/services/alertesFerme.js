@@ -1,7 +1,7 @@
 const pool = require("../db/pool");
 const { alertesBande, statutBande, kgDistribues, niveauLePlusGrave } = require("../utils/alertes");
 const { seuilsActuels } = require("./seuils");
-const { soucheReferentiel, calculerIca, statutIca } = require("../utils/ica");
+const { soucheReferentiel, calculerIca, statutIca, CONSEIL_COURT } = require("../utils/ica");
 
 const KG_PAR_SAC_ALIMENT = 50;
 // Aucun sac d'aliment de 50 kg ne se vend en dessous : en dessous, c'est
@@ -337,6 +337,10 @@ function lectureDeLaPesee(ligne, cibles) {
       statut,
       surcoutKg,
       cout: prixKg === null ? null : Math.round(surcoutKg * prixKg),
+      // Ce qu'il y a à faire, pas seulement ce qui ne va pas : une
+      // alerte qui ne dit pas quoi vérifier laisse le propriétaire
+      // appeler son responsable sans savoir quoi lui demander.
+      conseil: CONSEIL_COURT[statut] ?? null,
       date: pesee.date,
     };
   }
