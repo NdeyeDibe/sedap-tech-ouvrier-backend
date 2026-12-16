@@ -857,15 +857,26 @@ async function corrigerSaisie(req, res) {
   // s'en souvient après coup. corrigerProduits ne sait que modifier une
   // ligne existante, d'où cette entrée séparée.
   const produitsAjoutes = Array.isArray(req.body.produitsAjoutes) ? req.body.produitsAjoutes : undefined;
+  // « Rien distribué ce jour-là » : l'étape alimentation a bien été
+  // passée, simplement sans rien donner. Sans ce chemin, une journée à
+  // laquelle il ne manquait que l'alimentation restait incomplète pour
+  // toujours, même après le passage de SEDAP (Mengué, 16 déc. 2026).
+  const aucunAliment = req.body.aucunAliment === true;
 
   if (
     mortalite === undefined &&
     etat === undefined &&
     alimentation === undefined &&
     produits === undefined &&
-    produitsAjoutes === undefined
+    produitsAjoutes === undefined &&
+    !aucunAliment
   ) {
     return res.status(400).json({ erreur: "Rien à corriger." });
+  }
+  if (aucunAliment && alimentation && alimentation.length > 0) {
+    return res.status(400).json({
+      erreur: "Choisissez : soit rien n'a été distribué, soit les quantités.",
+    });
   }
   if (mortalite !== undefined && (mortalite === null || mortalite < 0)) {
     return res.status(400).json({ erreur: "Mortalité : un nombre positif ou nul est attendu." });
@@ -944,6 +955,20 @@ async function corrigerSaisie(req, res) {
       ? await ajouterProduits(client, bandeId, jour, produitsAjoutes)
       : [];
 
+    // Marque l'étape comme passée sans rien distribuer. La journée cesse
+    // alors d'être comptée incomplète, exactement comme quand le
+    // responsable coche « Vu, rien à distribuer ».
+    let alimentationVide = false;
+    if (aucunAliment) {
+      const { rowCount } = await client.query(
+        `INSERT INTO saisies_sans_donnee (bande_id, date_saisie, etape)
+         VALUES ($1, $2::date, 'alimentation')
+         ON CONFLICT (bande_id, date_saisie, etape) DO NOTHING`,
+        [bandeId, jour]
+      );
+      alimentationVide = rowCount > 0;
+    }
+
     const diff = differences(
       { mortalite: ligne.mortalite, etat: ligne.etat },
       {
@@ -955,6 +980,9 @@ async function corrigerSaisie(req, res) {
 
     if (aliments && aliments.avant !== aliments.apres) {
       diff.alimentation = { avant: aliments.avant, apres: aliments.apres };
+    }
+    if (alimentationVide) {
+      diff.alimentation = { avant: "Non renseigné", apres: "Rien distribué" };
     }
     if (produitsChanges.length > 0 || nouveauxProduits.length > 0) {
       diff.produits = {
@@ -1132,6 +1160,18 @@ async function saisirJourneeOubliee(req, res) {
       alimentation.length > 0
         ? await corrigerAlimentation(client, bandeId, jour, alimentation)
         : null;
+
+    // Aucun aliment ce jour-là : l'étape doit quand même être marquée
+    // passée, sinon la journée que SEDAP vient de saisir ressort aussitôt
+    // comme « Manque : alimentation » (Mengué, 16 déc. 2026).
+    if (!aliments) {
+      await client.query(
+        `INSERT INTO saisies_sans_donnee (bande_id, date_saisie, etape)
+         VALUES ($1, $2::date, 'alimentation')
+         ON CONFLICT (bande_id, date_saisie, etape) DO NOTHING`,
+        [bandeId, jour]
+      );
+    }
 
     const produitsAjoutes =
       produits.length > 0 ? await ajouterProduits(client, bandeId, jour, produits) : [];
@@ -1341,6 +1381,16 @@ async function corrigerAlimentation(client, bandeId, jour, lignes) {
     "DELETE FROM saisies_alimentation WHERE bande_id = $1 AND date_saisie = $2::date",
     [bandeId, jour]
   );
+
+  // Une distribution réelle contredit « rien distribué » : les deux ne
+  // peuvent pas coexister sur la même journée.
+  if (retenues.length > 0) {
+    await client.query(
+      `DELETE FROM saisies_sans_donnee
+        WHERE bande_id = $1 AND date_saisie = $2::date AND etape = 'alimentation'`,
+      [bandeId, jour]
+    );
+  }
 
   for (const l of retenues) {
     await client.query(
