@@ -2,7 +2,7 @@ const pool = require("../db/pool");
 const { REQUETE_PROGRAMME } = require("./proprietaireController");
 const { correctionLisible, ACTIONS_VISIBLES } = require("../utils/corrections");
 const { nomStockAffiche } = require("../utils/nomsStock");
-const { icaDeLaBande } = require("../services/icaBande");
+const { icaDeLaBande, dernierIcDeLaBande } = require("../services/icaBande");
 const { resumeAnnuel, totalSalaires, fraisDuMois, totalFrais } =
   require("../utils/finances");
 
@@ -64,6 +64,71 @@ const bilanComplet = (b) =>
   Number(b.sujets_sans_prix) === 0 &&
   Number(b.receptions_sans_prix) === 0 &&
   b.poussins_sans_prix !== true;
+
+/**
+ * TOUTES LES BANDES DE LA FERME, À PLAT (réorganisation du 16 déc. 2026).
+ *
+ * Pour atteindre une bande, il fallait jusqu'ici passer par un
+ * poulailler, puis « Voir détail », puis la bande : trois niveaux pour
+ * l'objet central du métier, et c'est la première cause du désordre
+ * signalé par les éleveurs. Cet écran les pose toutes sur une seule
+ * liste, en cours d'un côté, clôturées de l'autre.
+ *
+ * Le nom du poulailler accompagne chaque bande : à plat, « Bande n°1 »
+ * ne suffit plus à savoir de laquelle on parle.
+ */
+async function bandesDeLaFerme(req, res) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT bb.*, pl.nom AS poulailler_nom,
+              b.poussins_recus, b.morts_a_larrivee, b.souche, b.poids_reception_g,
+              (current_date - bb.date_debut::date + 1) AS jour_actuel
+         FROM bilans_bandes bb
+         JOIN bandes b ON b.id = bb.bande_id
+         JOIN poulaillers pl ON pl.id = bb.poulailler_id
+         JOIN fermes f ON f.id = pl.ferme_id
+        WHERE f.proprietaire_id = $1
+        ORDER BY bb.statut = 'terminee', bb.date_debut DESC`,
+      [req.utilisateur.id]
+    );
+
+    // L'indice de conversion n'est calculé que pour les bandes en cours :
+    // c'est là qu'il sert à corriger le tir. Une bande close se juge sur
+    // son bénéfice, qui est déjà dans la ligne.
+    const bandes = await Promise.all(
+      rows.map(async (b) => {
+        const vivants =
+          Number(b.poussins_recus) - Number(b.morts_a_larrivee ?? 0) -
+          Number(b.morts ?? 0) - Number(b.vendus ?? 0);
+
+        const indice =
+          b.statut === "terminee" ? null : await dernierIcDeLaBande(pool, b);
+
+        return {
+          id: b.bande_id,
+          numero: b.numero,
+          poulaillerId: b.poulailler_id,
+          poulailler: b.poulailler_nom,
+          statut: b.statut,
+          jour: b.statut === "terminee" ? null : Number(b.jour_actuel),
+          dureeJours: Number(b.duree_jours),
+          poussinsRecus: Number(b.poussins_recus),
+          vivants,
+          morts: Number(b.morts ?? 0),
+          mortalite: b.taux_mortalite ? Number(b.taux_mortalite) : 0,
+          beneficeNet: b.statut === "terminee" ? Number(b.benefice_net) : null,
+          complet: bilanComplet(b),
+          ic: indice,
+        };
+      })
+    );
+
+    res.json(bandes);
+  } catch (erreur) {
+    console.error("Erreur liste des bandes :", erreur);
+    res.status(500).json({ erreur: "Erreur serveur." });
+  }
+}
 
 async function historiqueBandes(req, res) {
   const { poulaillerId } = req.params;
@@ -441,6 +506,7 @@ async function resumeAnnuelFerme(req, res) {
 }
 
 module.exports = {
+  bandesDeLaFerme,
   poulaillersBilans,
   historiqueBandes,
   detailBilan,

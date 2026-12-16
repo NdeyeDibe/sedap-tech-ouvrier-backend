@@ -8,6 +8,7 @@ const {
   listeAlertes,
 } = require("../controllers/proprietaireController");
 const {
+  bandesDeLaFerme,
   poulaillersBilans,
   historiqueBandes,
   detailBilan,
@@ -55,6 +56,9 @@ router.get("/bandes/:bandeId/saisies/:date/photos", photosMortalite);
 router.get("/alertes", listeAlertes);
 
 // Finances
+// Toutes les bandes de la ferme, à plat : l'onglet Bandes.
+router.get("/bandes", bandesDeLaFerme);
+
 router.get("/finances/poulaillers", poulaillersBilans);
 router.get("/finances/poulaillers/:poulaillerId/bandes", historiqueBandes);
 router.get("/finances/bilans/:bandeId", detailBilan);
