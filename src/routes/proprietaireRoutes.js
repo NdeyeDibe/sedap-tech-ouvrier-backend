@@ -34,6 +34,7 @@ const {
   registreReceptions,
   renseignerPrix,
   nommerProduit,
+  receptionsAChiffrer,
 } = require("../controllers/proprietaireReceptionsController");
 const {
   clePublique,
@@ -74,6 +75,8 @@ router.delete("/ventes/details/:detailId", supprimerDetail);
 
 // Réceptions de stock — le propriétaire complète les prix des achats
 // qu'il a réglés lui-même chez le fournisseur
+// Les poulaillers qui attendent un prix — et eux seuls.
+router.get("/receptions/a-chiffrer", receptionsAChiffrer);
 router.get("/poulaillers/:poulaillerId/receptions", registreReceptions);
 router.patch("/receptions/:origine/:receptionId/prix", renseignerPrix);
 // Nommer un produit photographié : seuls les « autres produits » en ont

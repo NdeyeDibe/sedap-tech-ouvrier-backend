@@ -120,6 +120,47 @@ function enveloppe(ligne) {
   };
 }
 
+/**
+ * Les poulaillers où il reste des prix à renseigner (demande Ndeye,
+ * 16 déc. 2026).
+ *
+ * Le raccourci de l'accueil ouvrait la liste de TOUS les poulaillers, et
+ * le propriétaire en ouvrait trois pour découvrir qu'il n'y avait rien à
+ * y faire. Un raccourci qui fait perdre du temps ne sert à rien : celui-ci
+ * ne montre que les poulaillers qui attendent vraiment quelque chose.
+ *
+ * Même définition que l'alerte « À chiffrer » : une réception sans prix
+ * unitaire, quelle qu'en soit l'origine.
+ */
+async function receptionsAChiffrer(req, res) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT pl.id, pl.nom,
+              count(*) AS nombre,
+              min(r.date_reception) AS plus_ancienne
+         FROM receptions_ferme r
+         JOIN poulaillers pl ON pl.id = r.poulailler_id
+         JOIN fermes f ON f.id = pl.ferme_id
+        WHERE f.proprietaire_id = $1 AND r.prix_unitaire IS NULL
+        GROUP BY pl.id, pl.nom
+        ORDER BY min(r.date_reception)`,
+      [req.utilisateur.id]
+    );
+
+    res.json(
+      rows.map((p) => ({
+        poulaillerId: p.id,
+        poulailler: p.nom,
+        nombre: Number(p.nombre),
+        plusAncienne: p.plus_ancienne,
+      }))
+    );
+  } catch (erreur) {
+    console.error("Erreur réceptions à chiffrer :", erreur);
+    res.status(500).json({ erreur: "Erreur serveur." });
+  }
+}
+
 // ------------------------------------------------------ le registre
 
 // Toutes les réceptions d'un poulailler, de la plus récente à la plus
@@ -371,4 +412,5 @@ async function nommerProduit(req, res) {
   }
 }
 
-module.exports = { registreReceptions, renseignerPrix, nommerProduit, LIBELLE_POSTE };
+module.exports = {
+  receptionsAChiffrer, registreReceptions, renseignerPrix, nommerProduit, LIBELLE_POSTE };
