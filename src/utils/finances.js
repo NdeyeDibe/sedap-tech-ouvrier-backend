@@ -67,11 +67,24 @@ function resumeAnnuel({ bandes, personnel, frais, annee, jusquAuMois }) {
   const salaires = mensuel.reduce((t, m) => t + m.salaires, 0);
   const autresCharges = mensuel.reduce((t, m) => t + m.autres, 0);
 
+  // Les deux totaux que l'accueil affiche sous le bénéfice (16 déc.
+  // 2026). Les dépenses comprennent tout ce qui a été payé : les achats
+  // de chaque bande, l'amortissement du bâtiment et du matériel — déjà
+  // compris dans leur bénéfice —, puis les salaires et les frais de la
+  // ferme, qui ne se rattachent à aucune bande.
+  const recettes = bandes.reduce((t, b) => t + Number(b.total_recettes ?? 0), 0);
+  const depensesDesBandes = bandes.reduce(
+    (t, b) => t + Number(b.total_depenses ?? 0) + Number(b.total_amortissements ?? 0),
+    0
+  );
+
   return {
     beneficesBruts,
     salaires,
     autresCharges,
     beneficeNetReel: beneficesBruts - salaires - autresCharges,
+    recettes,
+    depenses: depensesDesBandes + salaires + autresCharges,
     mensuel,
     nombreBandes: bandes.length,
   };

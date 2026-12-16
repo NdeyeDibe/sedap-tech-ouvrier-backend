@@ -41,6 +41,19 @@ async function tableauDeBord(req, res) {
   try {
     const lignes = await chargerFerme(req.utilisateur.id);
 
+    // Combien de cycles en cours, combien derrière lui. Compté sur toute
+    // la ferme, bandes closes comprises : c'est l'historique du
+    // propriétaire, pas l'activité du jour.
+    const compteurs = await pool.query(
+      `SELECT count(*) FILTER (WHERE b.statut = 'en_cours') AS en_cours,
+              count(*) FILTER (WHERE b.statut = 'terminee') AS cloturees
+         FROM bandes b
+         JOIN poulaillers pl ON pl.id = b.poulailler_id
+         JOIN fermes f ON f.id = pl.ferme_id
+        WHERE f.proprietaire_id = $1`,
+      [req.utilisateur.id]
+    );
+
     // L'état de paiement de chaque poulailler. Le propriétaire doit voir
     // sa facture et son échéance AVANT que le verrou ne tombe : une
     // suspension qui arrive sans prévenir serait vécue comme une panne,
@@ -102,6 +115,10 @@ async function tableauDeBord(req, res) {
         sujetsVivants: actives.reduce((t, p) => t + p.bandeActive.restant, 0),
         sujetsMorts: actives.reduce((t, p) => t + p.bandeActive.morts, 0),
         alertesActives: poulaillers.reduce((t, p) => t + p.alertes.length, 0),
+        // Les deux tuiles de l'accueil : ses cycles en cours et ceux
+        // qu'il a derrière lui.
+        bandesEnCours: Number(compteurs.rows[0].en_cours),
+        bandesCloturees: Number(compteurs.rows[0].cloturees),
       },
     });
   } catch (erreur) {

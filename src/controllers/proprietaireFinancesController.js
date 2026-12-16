@@ -403,7 +403,7 @@ async function resumeAnnuelFerme(req, res) {
       // Seules les bandes closes dans l'année : une bande en cours n'a pas
       // de bénéfice arrêté.
       pool.query(
-        `SELECT bb.benefice_net
+        `SELECT bb.benefice_net, bb.total_recettes, bb.total_depenses
            FROM bilans_bandes bb
            JOIN poulaillers pl ON pl.id = bb.poulailler_id
           WHERE pl.ferme_id = $1
