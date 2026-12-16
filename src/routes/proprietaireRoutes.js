@@ -1,4 +1,14 @@
 const express = require("express");
+const {
+  chargesDeLaFerme,
+  ajouterInvestissement,
+  modifierInvestissement,
+  supprimerInvestissement,
+  ajouterLocation,
+  modifierLocation,
+  supprimerLocation,
+  reglerBandesParAn,
+} = require("../controllers/proprietaireChargesFermeController");
 const router = express.Router();
 const {
   tableauDeBord,
@@ -87,6 +97,17 @@ router.patch("/receptions/autre/:receptionId/nom", nommerProduit);
 router.post("/personnel", ajouterOuvrier);
 router.patch("/personnel/:personnelId", modifierOuvrier);
 router.delete("/personnel/:personnelId", retirerOuvrier);
+
+// Bâtiment, matériel et loyer : les charges de la ferme, réparties sur
+// les bandes.
+router.get("/charges-ferme", chargesDeLaFerme);
+router.post("/investissements", ajouterInvestissement);
+router.patch("/investissements/:id", modifierInvestissement);
+router.delete("/investissements/:id", supprimerInvestissement);
+router.post("/locations", ajouterLocation);
+router.patch("/locations/:id", modifierLocation);
+router.delete("/locations/:id", supprimerLocation);
+router.patch("/poulaillers/:poulaillerId/bandes-par-an", reglerBandesParAn);
 
 router.post("/frais", ajouterFrais);
 router.delete("/frais/:fraisId", supprimerFrais);

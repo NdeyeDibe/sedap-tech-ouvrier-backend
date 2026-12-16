@@ -275,6 +275,15 @@ async function detailBilan(req, res) {
     // a pour son argent.
     const ica = await icaDeLaBande(pool, bilan);
 
+    // Loyer, bâtiment, matériel : ce que la bande porte des charges de
+    // la ferme (16 déc. 2026). Détaillé, parce qu'un total sans ses
+    // lignes ne se vérifie pas.
+    const charges = await pool.query(
+      `SELECT origine, type, nom, montant FROM charges_bandes
+        WHERE bande_id = $1 ORDER BY type, nom`,
+      [bandeId]
+    );
+
     res.json({
       bandeId: Number(bandeId),
       ica,
@@ -287,6 +296,15 @@ async function detailBilan(req, res) {
       beneficeNet: Number(bilan.benefice_net),
       totalDepenses: Number(bilan.total_depenses),
       totalRecettes: Number(bilan.total_recettes),
+      // Comptées à part des achats de stock : ce n'est pas de l'argent
+      // sorti pendant la bande, c'est sa part d'un loyer ou d'un
+      // investissement. Le bénéfice, lui, les déduit comme le reste.
+      chargesFerme: Number(bilan.total_charges_ferme ?? 0),
+      detailChargesFerme: charges.rows.map((c) => ({
+        type: c.type,
+        nom: c.nom,
+        montant: Number(c.montant),
+      })),
       sujetsSansPrix: Number(bilan.sujets_sans_prix),
       // Réceptions sans prix : le total des dépenses est incomplet tant
       // qu'elles ne sont pas chiffrées.

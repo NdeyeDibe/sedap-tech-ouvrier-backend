@@ -185,6 +185,10 @@ function bilanChiffre(ligne) {
     totalDepenses: Number(ligne.total_depenses ?? 0),
     totalRecettes: Number(ligne.total_recettes ?? 0),
     beneficeNet: Number(ligne.benefice_net ?? 0),
+    // Loyer, bâtiment, matériel répartis sur la bande : déduits du
+    // bénéfice depuis le 16 déc. 2026, et affichés à part pour qu'on
+    // voie d'où vient l'écart avec les seuls achats de stock.
+    chargesFerme: Number(ligne.total_charges_ferme ?? 0),
     // Ce qui manque encore pour que le bilan soit complet : des sujets
     // ramassés sans prix, des réceptions sans prix, des poussins sans prix.
     // Les afficher évite qu'on prenne un bilan partiel pour un bilan final.
@@ -520,7 +524,7 @@ async function detailBandeAdmin(req, res) {
       pool.query(
         `SELECT duree_jours, morts, vendus, taux_mortalite,
                 total_depenses, total_recettes, sujets_sans_prix, benefice_net,
-                receptions_sans_prix, poussins_sans_prix
+                receptions_sans_prix, poussins_sans_prix, total_charges_ferme
            FROM bilans_bandes WHERE bande_id = $1`,
         [bandeId]
       ),
