@@ -340,6 +340,13 @@ async function reglerBandesParAn(req, res) {
 }
 
 module.exports = {
+  // Partagés avec le contrôleur admin : SEDAP saisit et corrige les
+  // mêmes charges, sur la ferme d'un client (Mengué, 16 déc. 2026).
+  DUREE_PAR_DEFAUT,
+  enveloppeInvestissement,
+  enveloppeLocation,
+  lireInvestissement,
+  lireLocation,
   chargesDeLaFerme,
   ajouterInvestissement,
   modifierInvestissement,

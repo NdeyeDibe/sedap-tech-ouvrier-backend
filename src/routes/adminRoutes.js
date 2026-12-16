@@ -1,4 +1,14 @@
 const express = require("express");
+const {
+  chargesDeLaFermeAdmin,
+  ajouterInvestissementAdmin,
+  modifierInvestissementAdmin,
+  supprimerInvestissementAdmin,
+  ajouterLocationAdmin,
+  modifierLocationAdmin,
+  supprimerLocationAdmin,
+  reglerBandesParAnAdmin,
+} = require("../controllers/adminChargesFermeController");
 const router = express.Router();
 const {
   connexion,
@@ -298,5 +308,21 @@ router.patch("/proprietaires/:id/deverrouiller", deverrouillerProprietaire);
 // Code oublié, et non trois essais ratés : on efface le PIN, l'ouvrier en
 // choisit un nouveau au prochain démarrage de l'appli.
 router.post("/ouvriers/:id/reinitialiser-pin", reinitialiserPinOuvrier);
+
+// ------------------------------------------- charges de la ferme (SEDAP)
+// Bâtiment, matériel et loyer : le propriétaire les saisit lui-même,
+// mais il se trompe ou ne le fait pas, et c'est SEDAP qu'on appelle
+// (Mengué, 16 déc. 2026). Mêmes tables, mêmes règles, et tout au journal.
+router.get("/fermes/:fermeId/charges", chargesDeLaFermeAdmin);
+router.post("/fermes/:fermeId/investissements", ajouterInvestissementAdmin);
+router.patch("/fermes/:fermeId/investissements/:id", modifierInvestissementAdmin);
+router.delete("/fermes/:fermeId/investissements/:id", supprimerInvestissementAdmin);
+router.post("/fermes/:fermeId/locations", ajouterLocationAdmin);
+router.patch("/fermes/:fermeId/locations/:id", modifierLocationAdmin);
+router.delete("/fermes/:fermeId/locations/:id", supprimerLocationAdmin);
+router.patch(
+  "/fermes/:fermeId/poulaillers/:poulaillerId/bandes-par-an",
+  reglerBandesParAnAdmin
+);
 
 module.exports = router;
