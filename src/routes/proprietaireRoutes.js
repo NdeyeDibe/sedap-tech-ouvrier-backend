@@ -20,6 +20,7 @@ const {
 const {
   bandesDeLaFerme,
   uneBande,
+  financesDuMois,
   poulaillersBilans,
   historiqueBandes,
   detailBilan,
@@ -69,6 +70,7 @@ router.get("/alertes", listeAlertes);
 
 // Finances
 // Toutes les bandes de la ferme, à plat : l'onglet Bandes.
+router.get("/finances/mois", financesDuMois);
 router.get("/bandes", bandesDeLaFerme);
 router.get("/bandes/:bandeId", uneBande);
 

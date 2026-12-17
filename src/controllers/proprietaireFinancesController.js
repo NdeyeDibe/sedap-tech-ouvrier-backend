@@ -592,6 +592,219 @@ async function chargesMensuelles(req, res) {
 
 // -------------------------------------------------- résumé annuel
 
+/**
+ * LE MOIS, VU COMME DE L'ARGENT QUI ENTRE ET QUI SORT — canevas écran 5
+ * (Mengué, 17 déc. 2026).
+ *
+ * Le reste de l'application raisonne par BANDE : ce qu'a coûté la bande
+ * n°4, ce qu'elle a rapporté. Un propriétaire se demande aussi, le
+ * 30 du mois, ce qui est entré et ce qui est sorti depuis le 1er —
+ * deux bandes peuvent courir en même temps, et la question n'a alors
+ * aucune réponse dans les bilans.
+ *
+ * Les catégories sont celles du bilan d'une bande, volontairement :
+ * « Aliments » doit vouloir dire la même chose aux deux endroits.
+ */
+const CATEGORIE_DU_POSTE = {
+  aliment: "Aliments",
+  poussins: "Poussins",
+  medicament: "Méd./vaccins",
+  vaccin: "Méd./vaccins",
+  desinfectant: "Méd./vaccins",
+};
+
+async function financesDuMois(req, res) {
+  const maintenant = new Date();
+  const annee = Number(req.query.annee) || maintenant.getFullYear();
+  const mois = Number(req.query.mois) || maintenant.getMonth() + 1;
+
+  if (mois < 1 || mois > 12) {
+    return res.status(400).json({ erreur: "Mois invalide." });
+  }
+
+  // Bornes du mois, en dates : [1er du mois, 1er du mois suivant[.
+  const debut = `${annee}-${String(mois).padStart(2, "0")}-01`;
+
+  try {
+    const ferme = await fermeDu(req.utilisateur.id);
+    if (!ferme) return res.status(404).json({ erreur: "Aucune ferme." });
+
+    const [
+      ventes,
+      detailVentes,
+      receptions,
+      personnel,
+      frais,
+      locations,
+      investissements,
+      bandes,
+    ] = await Promise.all([
+        pool.query(
+          `SELECT coalesce(sum(v.quantite * coalesce(v.prix_unitaire, 0)), 0) AS total,
+                  count(*) AS nombre,
+                  count(*) FILTER (WHERE v.prix_unitaire IS NULL) AS sans_prix
+             FROM ventes v
+             JOIN bandes b ON b.id = v.bande_id
+             JOIN poulaillers pl ON pl.id = b.poulailler_id
+            WHERE pl.ferme_id = $1
+              AND v.date_vente >= $2::date
+              AND v.date_vente < ($2::date + interval '1 month')`,
+          [ferme.id, debut]
+        ),
+        // Le détail, pour l'onglet Recettes. Cinquante lignes suffisent :
+        // au-delà, c'est le registre des ventes qu'il faut ouvrir.
+        pool.query(
+          `SELECT v.nom_client, v.quantite, v.prix_unitaire, v.date_vente, v.bande_id,
+                  (v.quantite * coalesce(v.prix_unitaire, 0)) AS montant,
+                  pl.nom AS poulailler_nom
+             FROM ventes v
+             JOIN bandes b ON b.id = v.bande_id
+             JOIN poulaillers pl ON pl.id = b.poulailler_id
+            WHERE pl.ferme_id = $1
+              AND v.date_vente >= $2::date
+              AND v.date_vente < ($2::date + interval '1 month')
+            ORDER BY v.date_vente DESC
+            LIMIT 50`,
+          [ferme.id, debut]
+        ),
+        pool.query(
+          `SELECT r.poste,
+                  sum(r.quantite * coalesce(r.prix_unitaire, 0)) AS total,
+                  count(*) FILTER (WHERE r.prix_unitaire IS NULL) AS sans_prix
+             FROM receptions_ferme r
+             JOIN poulaillers pl ON pl.id = r.poulailler_id
+            WHERE pl.ferme_id = $1
+              AND r.date_reception >= $2::date
+              AND r.date_reception < ($2::date + interval '1 month')
+            GROUP BY r.poste`,
+          [ferme.id, debut]
+        ),
+        pool.query(
+          `SELECT prenom, salaire, prise_fonction, fin_fonction
+             FROM personnel WHERE ferme_id = $1 AND salaire > 0`,
+          [ferme.id]
+        ),
+        pool.query(
+          `SELECT coalesce(sum(montant), 0) AS total FROM frais
+            WHERE ferme_id = $1
+              AND date_depense >= $2::date
+              AND date_depense < ($2::date + interval '1 month')`,
+          [ferme.id, debut]
+        ),
+        pool.query(
+          `SELECT nom, montant, mode FROM locations
+            WHERE ferme_id = $1
+              AND debut < ($2::date + interval '1 month')
+              AND (fin IS NULL OR fin >= $2::date)`,
+          [ferme.id, debut]
+        ),
+        pool.query(
+          `SELECT nom, type, cout, duree_annees FROM investissements
+            WHERE ferme_id = $1
+              AND date_achat < ($2::date + interval '1 month')
+              AND (date_achat + (duree_annees || ' years')::interval) >= $2::date`,
+          [ferme.id, debut]
+        ),
+        pool.query(
+          `SELECT count(*) AS nombre FROM bandes b
+             JOIN poulaillers pl ON pl.id = b.poulailler_id
+            WHERE pl.ferme_id = $1
+              AND b.date_debut >= $2::date
+              AND b.date_debut < ($2::date + interval '1 month')`,
+          [ferme.id, debut]
+        ),
+      ]);
+
+    const totaux = new Map();
+    const ajouter = (categorie, montant) => {
+      if (!montant) return;
+      totaux.set(categorie, (totaux.get(categorie) ?? 0) + Math.round(montant));
+    };
+
+    for (const r of receptions.rows) {
+      ajouter(CATEGORIE_DU_POSTE[r.poste] ?? "Autres", Number(r.total));
+    }
+
+    // Un salaire se compte en entier dès que la personne était en poste
+    // dans le mois : elle a été payée, que la bande ait tourné ou non.
+    const finDuMois = new Date(annee, mois, 0);
+    const debutDuMois = new Date(annee, mois - 1, 1);
+    for (const p of personnel.rows) {
+      const entree = new Date(p.prise_fonction);
+      const sortie = p.fin_fonction ? new Date(p.fin_fonction) : null;
+      if (entree > finDuMois) continue;
+      if (sortie && sortie < debutDuMois) continue;
+      ajouter("Main d'œuvre", Number(p.salaire));
+    }
+
+    const nouvellesBandes = Number(bandes.rows[0].nombre);
+    for (const l of locations.rows) {
+      ajouter(
+        "Loyer",
+        l.mode === "mensuel" ? Number(l.montant) : Number(l.montant) * nouvellesBandes
+      );
+    }
+
+    // L'amortissement du MOIS, pour tout : le matériel se répartit par
+    // bande sur le bilan d'une bande, mais un mois n'est pas une bande,
+    // et la dotation mensuelle est la seule lecture qui ait un sens ici.
+    for (const i of investissements.rows) {
+      ajouter("Amortissement", Number(i.cout) / (Number(i.duree_annees) * 12));
+    }
+
+    ajouter("Autres", Number(frais.rows[0].total));
+
+    const ORDRE = [
+      "Aliments",
+      "Poussins",
+      "Méd./vaccins",
+      "Main d'œuvre",
+      "Loyer",
+      "Amortissement",
+      "Autres",
+    ];
+    const categories = ORDRE.filter((c) => totaux.has(c)).map((c) => ({
+      categorie: c,
+      montant: totaux.get(c),
+    }));
+
+    const entrees = Math.round(Number(ventes.rows[0].total));
+    const sorties = categories.reduce((t, c) => t + c.montant, 0);
+    const receptionsSansPrix = receptions.rows.reduce(
+      (t, r) => t + Number(r.sans_prix),
+      0
+    );
+
+    res.json({
+      annee,
+      mois,
+      entrees,
+      sorties,
+      solde: entrees - sorties,
+      categories,
+      ventes: {
+        nombre: Number(ventes.rows[0].nombre),
+        sansPrix: Number(ventes.rows[0].sans_prix),
+        detail: detailVentes.rows.map((v) => ({
+          client: v.nom_client,
+          quantite: Number(v.quantite),
+          prixUnitaire: v.prix_unitaire === null ? null : Number(v.prix_unitaire),
+          montant: Number(v.montant),
+          date: v.date_vente,
+          bandeId: v.bande_id,
+          poulailler: v.poulailler_nom,
+        })),
+      },
+      // De quoi dire honnêtement « il manque des prix » plutôt que de
+      // présenter un solde faux avec l'aplomb d'un chiffre juste.
+      receptionsSansPrix,
+    });
+  } catch (erreur) {
+    console.error("Erreur finances du mois :", erreur);
+    res.status(500).json({ erreur: "Erreur serveur." });
+  }
+}
+
 async function resumeAnnuelFerme(req, res) {
   const annee = Number(req.query.annee) || new Date().getFullYear();
 
@@ -646,6 +859,7 @@ async function resumeAnnuelFerme(req, res) {
 
 module.exports = {
   bandesDeLaFerme,
+  financesDuMois,
   uneBande,
   poulaillersBilans,
   historiqueBandes,
