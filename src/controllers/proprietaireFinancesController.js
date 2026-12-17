@@ -139,6 +139,21 @@ async function bandesDeLaFerme(req, res) {
  * Les indicateurs clés sont ceux qu'elle a listés : sujets vivants,
  * morts, indice de conversion, poids moyen, jour du cycle.
  */
+/**
+ * Grammes pris par jour entre les deux dernières pesées. Null tant
+ * qu'il n'y en a qu'une : une croissance ne se déduit pas d'un seul
+ * point, et inventer « 0 g/j » ferait croire à un arrêt de croissance.
+ */
+function croissanceEntrePesees(pesees) {
+  if (!Array.isArray(pesees) || pesees.length < 2) return null;
+
+  const [recente, precedente] = pesees;
+  const jours = recente.jour_bande - precedente.jour_bande;
+  if (jours <= 0) return null;
+
+  return Math.round((recente.poids_g - precedente.poids_g) / jours);
+}
+
 async function uneBande(req, res) {
   try {
     const { rows } = await pool.query(
@@ -151,6 +166,15 @@ async function uneBande(req, res) {
               (SELECT json_build_object('jour', pe.jour_bande, 'poidsG', pe.poids_g)
                  FROM pesages pe WHERE pe.bande_id = bb.bande_id
                 ORDER BY pe.jour_bande DESC LIMIT 1) AS derniere_pesee,
+              -- La CROISSANCE en grammes par jour (canevas Mengué, écran
+              -- 3). Elle se lit entre les deux dernières pesées : c'est
+              -- ce que les poulets ont pris récemment, pas depuis le
+              -- premier jour — une moyenne depuis J1 lisserait justement
+              -- le ralentissement qu'on cherche à voir.
+              (SELECT json_agg(x) FROM (
+                 SELECT pe.jour_bande, pe.poids_g FROM pesages pe
+                  WHERE pe.bande_id = bb.bande_id
+                  ORDER BY pe.jour_bande DESC LIMIT 2) x) AS deux_pesees,
               -- Le programme sait déjà ce qui est en retard : c'est la
               -- vue qui porte la règle, pas ce contrôleur.
               (SELECT count(*) FROM programme_bandes pb
@@ -196,6 +220,7 @@ async function uneBande(req, res) {
       // juge sur son bénéfice.
       ic: b.statut === "terminee" ? null : await dernierIcDeLaBande(pool, b),
       dernierePesee: b.derniere_pesee,
+      croissanceGParJour: croissanceEntrePesees(b.deux_pesees),
       actesTotal: Number(b.actes_total),
       actesEnRetard: Number(b.actes_en_retard),
       beneficeNet: Number(b.benefice_net),
