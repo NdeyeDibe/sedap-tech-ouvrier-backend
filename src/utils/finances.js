@@ -61,7 +61,14 @@ function chargesParMois(personnel, frais, annee, jusquAuMois) {
 
 // bénéfice_net_réel = bénéfices bruts des bandes − salaires − autres charges
 function resumeAnnuel({ bandes, personnel, frais, annee, jusquAuMois }) {
-  const beneficesBruts = bandes.reduce((t, b) => t + Number(b.benefice_net), 0);
+  // On repart du bénéfice AVANT les charges de la ferme, puis on retire
+  // les salaires et les frais réellement payés sur l'année. Sinon les
+  // salaires seraient comptés deux fois : une fois répartis sur chaque
+  // bande par `charges_bandes`, une fois en entier ici.
+  const beneficesBruts = bandes.reduce(
+    (t, b) => t + Number(b.benefice_net) + Number(b.total_charges_ferme ?? 0),
+    0
+  );
 
   const mensuel = chargesParMois(personnel, frais, annee, jusquAuMois);
   const salaires = mensuel.reduce((t, m) => t + m.salaires, 0);
@@ -74,9 +81,10 @@ function resumeAnnuel({ bandes, personnel, frais, annee, jusquAuMois }) {
   // ferme, qui ne se rattachent à aucune bande.
   const recettes = bandes.reduce((t, b) => t + Number(b.total_recettes ?? 0), 0);
   const depensesDesBandes = bandes.reduce(
-    (t, b) => t + Number(b.total_depenses ?? 0) + Number(b.total_amortissements ?? 0),
+    (t, b) => t + Number(b.total_depenses ?? 0),
     0
   );
+  const cloturees = bandes.filter((b) => b.statut === 'terminee').length;
 
   return {
     beneficesBruts,
@@ -87,6 +95,8 @@ function resumeAnnuel({ bandes, personnel, frais, annee, jusquAuMois }) {
     depenses: depensesDesBandes + salaires + autresCharges,
     mensuel,
     nombreBandes: bandes.length,
+    nombreCloturees: cloturees,
+    nombreEnCours: bandes.length - cloturees,
   };
 }
 

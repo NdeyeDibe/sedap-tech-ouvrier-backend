@@ -483,15 +483,19 @@ async function resumeAnnuelFerme(req, res) {
     if (!ferme) return res.status(404).json({ erreur: "Aucune ferme." });
 
     const [bandes, personnel, frais] = await Promise.all([
-      // Seules les bandes closes dans l'année : une bande en cours n'a pas
-      // de bénéfice arrêté.
+      // Les bandes EN COURS comptent aussi (Mengué, 17 déc. 2026).
+      // N'additionner que les bandes closes affichait 0 recette à qui
+      // avait déjà commencé à vendre : le propriétaire voyait ses
+      // dépenses en rouge en face d'un zéro, alors que l'argent rentrait.
+      // Le total d'une bande en cours est provisoire, pas faux — il se
+      // fige à la clôture.
       pool.query(
-        `SELECT bb.benefice_net, bb.total_recettes, bb.total_depenses
+        `SELECT bb.benefice_net, bb.total_recettes, bb.total_depenses,
+                bb.total_charges_ferme, bb.statut
            FROM bilans_bandes bb
            JOIN poulaillers pl ON pl.id = bb.poulailler_id
           WHERE pl.ferme_id = $1
-            AND bb.statut = 'terminee'
-            AND extract(year FROM bb.date_fin) = $2`,
+            AND extract(year FROM COALESCE(bb.date_fin, now())) = $2`,
         [ferme.id, annee]
       ),
       pool.query(
