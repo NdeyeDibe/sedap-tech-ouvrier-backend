@@ -130,6 +130,98 @@ async function bandesDeLaFerme(req, res) {
   }
 }
 
+/**
+ * UNE bande, pour son écran de détail (canevas écran 3, Mengué 17 déc.
+ * 2026). Le propriétaire qui touche une bande tombait jusqu'ici sur son
+ * bilan ; il arrive maintenant sur la bande elle-même, et choisit
+ * ensuite ce qu'il veut voir.
+ *
+ * Les indicateurs clés sont ceux qu'elle a listés : sujets vivants,
+ * morts, indice de conversion, poids moyen, jour du cycle.
+ */
+async function uneBande(req, res) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT bb.*, pl.nom AS poulailler_nom,
+              b.poussins_recus, b.morts_a_larrivee, b.souche,
+              (current_date - bb.date_debut::date + 1) AS jour_actuel,
+              -- La dernière pesée connue : c'est le poids que le
+              -- propriétaire cite au téléphone quand on lui demande où
+              -- en est sa bande.
+              (SELECT json_build_object('jour', pe.jour_bande, 'poidsG', pe.poids_g)
+                 FROM pesages pe WHERE pe.bande_id = bb.bande_id
+                ORDER BY pe.jour_bande DESC LIMIT 1) AS derniere_pesee,
+              -- Le programme sait déjà ce qui est en retard : c'est la
+              -- vue qui porte la règle, pas ce contrôleur.
+              (SELECT count(*) FROM programme_bandes pb
+                WHERE pb.bande_id = bb.bande_id) AS actes_total,
+              (SELECT count(*) FROM programme_bandes pb
+                WHERE pb.bande_id = bb.bande_id AND pb.en_retard) AS actes_en_retard
+         FROM bilans_bandes bb
+         JOIN bandes b ON b.id = bb.bande_id
+         JOIN poulaillers pl ON pl.id = bb.poulailler_id
+         JOIN fermes f ON f.id = pl.ferme_id
+        WHERE f.proprietaire_id = $1 AND bb.bande_id = $2`,
+      [req.utilisateur.id, req.params.bandeId]
+    );
+
+    const b = rows[0];
+    if (!b) return res.status(404).json({ erreur: "Bande introuvable." });
+
+    // Le programme part avec la bande : l'écran Santé et vaccination lit
+    // la même réponse plutôt que de redemander au serveur.
+    const programme = await pool.query(REQUETE_PROGRAMME, [b.bande_id]);
+
+    const vivants =
+      Number(b.poussins_recus) - Number(b.morts_a_larrivee ?? 0) -
+      Number(b.morts ?? 0) - Number(b.vendus ?? 0);
+
+    res.json({
+      id: b.bande_id,
+      numero: b.numero,
+      poulaillerId: b.poulailler_id,
+      poulailler: b.poulailler_nom,
+      souche: b.souche,
+      statut: b.statut,
+      dateDebut: b.date_debut,
+      dateFin: b.date_fin,
+      jour: b.statut === "terminee" ? null : Number(b.jour_actuel),
+      dureeJours: Number(b.duree_jours),
+      poussinsRecus: Number(b.poussins_recus),
+      vivants,
+      vendus: Number(b.vendus ?? 0),
+      morts: Number(b.morts ?? 0),
+      mortalite: b.taux_mortalite ? Number(b.taux_mortalite) : 0,
+      // L'indice ne vaut que sur une bande en cours : une bande close se
+      // juge sur son bénéfice.
+      ic: b.statut === "terminee" ? null : await dernierIcDeLaBande(pool, b),
+      dernierePesee: b.derniere_pesee,
+      actesTotal: Number(b.actes_total),
+      actesEnRetard: Number(b.actes_en_retard),
+      beneficeNet: Number(b.benefice_net),
+      totalRecettes: Number(b.total_recettes),
+      complet: bilanComplet(b),
+      programme: programme.rows.map((p) => ({
+        nom: p.nom,
+        type: p.type,
+        jourDebut: p.jour_debut,
+        jourFin: p.jour_fin,
+        confirme: p.confirme,
+        dateFaite: p.date_faite,
+        enRetard: p.en_retard,
+        joursFaits: p.jours_faits ?? null,
+        poidsMesureG: p.poids_mesure_g === null ? null : Number(p.poids_mesure_g),
+        poidsMinG: p.poids_min_g === null ? null : Number(p.poids_min_g),
+        poidsMaxG: p.poids_max_g === null ? null : Number(p.poids_max_g),
+        dansFourchette: p.dans_fourchette,
+      })),
+    });
+  } catch (erreur) {
+    console.error("Erreur détail d'une bande :", erreur);
+    res.status(500).json({ erreur: "Erreur serveur." });
+  }
+}
+
 async function historiqueBandes(req, res) {
   const { poulaillerId } = req.params;
 
@@ -529,6 +621,7 @@ async function resumeAnnuelFerme(req, res) {
 
 module.exports = {
   bandesDeLaFerme,
+  uneBande,
   poulaillersBilans,
   historiqueBandes,
   detailBilan,
