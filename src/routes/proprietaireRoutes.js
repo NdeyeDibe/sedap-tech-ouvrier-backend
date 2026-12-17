@@ -1,5 +1,11 @@
 const express = require("express");
 const {
+  salairesDeLaFerme,
+  unOuvrier,
+  enregistrerPaiement,
+  supprimerPaiement,
+} = require("../controllers/proprietaireSalairesController");
+const {
   chargesDeLaFerme,
   ajouterInvestissement,
   modifierInvestissement,
@@ -78,6 +84,13 @@ router.get("/finances/poulaillers", poulaillersBilans);
 router.get("/finances/poulaillers/:poulaillerId/bandes", historiqueBandes);
 router.get("/finances/bilans/:bandeId", detailBilan);
 router.get("/finances/charges", chargesMensuelles);
+
+// Salaires & main d'œuvre : ce que l'ouvrier coûte, et ce qui lui a été
+// versé — deux questions que l'écran 6 du canevas sépare.
+router.get("/salaires", salairesDeLaFerme);
+router.get("/salaires/:personnelId", unOuvrier);
+router.post("/salaires/:personnelId/paiements", enregistrerPaiement);
+router.delete("/salaires/paiements/:paiementId", supprimerPaiement);
 router.get("/finances/resume-annuel", resumeAnnuelFerme);
 
 // Ventes — le propriétaire saisit au même titre que l'ouvrier
