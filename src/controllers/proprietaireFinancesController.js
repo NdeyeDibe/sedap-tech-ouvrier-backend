@@ -307,8 +307,17 @@ async function detailBilan(req, res) {
 
     const bilan = rows[0];
 
-    const [depenses, ventes, corrections, programme, alimentTotal, produitsUtilises] =
-      await Promise.all([
+    const [
+      depenses,
+      ventes,
+      corrections,
+      programme,
+      alimentTotal,
+      produitsUtilises,
+      receptionsDetail,
+      alimentParJour,
+      produitsParJour,
+    ] = await Promise.all([
       pool.query(
         // Les poussins ont leur propre ligne en tête du bilan (reception).
         `SELECT poste, quantite, cout FROM depenses_bandes
@@ -385,6 +394,45 @@ async function detailBilan(req, res) {
           ORDER BY 1`,
         [bandeId]
       ),
+
+      // LE DÉTAIL, LIGNE À LIGNE (Mengué, 24 déc. 2026). Les trois
+      // requêtes qui suivent répondent à « quel jour, quelle quantité ».
+      // Un total par poste dit ce qu'on a dépensé ; il ne dit pas si
+      // l'aliment est parti régulièrement ou d'un coup, ni quel jour un
+      // produit a été utilisé. C'est ce détail que SEDAP lit sur sa
+      // fiche bande, et que le propriétaire n'avait pas.
+      pool.query(
+        `SELECT r.poste, r.nom, r.unite, r.quantite, r.prix_unitaire,
+                r.date_reception, r.provenance,
+                (r.quantite * coalesce(r.prix_unitaire, 0)) AS cout
+           FROM receptions_ferme r
+          WHERE r.bande_id = $1 AND r.poste <> 'poussins'
+          ORDER BY r.poste, r.date_reception`,
+        [bandeId]
+      ),
+      pool.query(
+        `SELECT type_aliment, date_saisie,
+                coalesce(sacs, 0)               AS sacs,
+                coalesce(kg_supplementaires, 0) AS kg
+           FROM saisies_alimentation
+          WHERE bande_id = $1
+            AND (coalesce(sacs, 0) > 0 OR coalesce(kg_supplementaires, 0) > 0)
+          ORDER BY date_saisie`,
+        [bandeId]
+      ),
+      pool.query(
+        `SELECT coalesce(sp.nom, sa.nom) AS nom,
+                sp.produit_id AS produit_id,
+                sp.unite      AS unite,
+                pu.date_saisie,
+                pu.quantite
+           FROM produits_utilises pu
+           LEFT JOIN stock_produits sp        ON sp.id = pu.stock_produit_id
+           LEFT JOIN stock_autres_produits sa ON sa.id = pu.stock_autre_produit_id
+          WHERE pu.bande_id = $1
+          ORDER BY 1, pu.date_saisie`,
+        [bandeId]
+      ),
     ]);
 
     // Le même indice que celui de SEDAP, par le même service : le
@@ -452,6 +500,34 @@ async function detailBilan(req, res) {
         type: a.type_aliment,
         sacs: Number(a.sacs),
         kg: Number(a.kg),
+      })),
+
+      // Le détail rattaché à sa catégorie : l'écran le replie sous le
+      // total, il n'a donc pas à le regrouper lui-même.
+      receptionsDetail: receptionsDetail.rows.map((r) => ({
+        poste: r.poste,
+        nom: nomStockAffiche(r.poste, r.nom) || r.nom,
+        unite: r.unite,
+        quantite: Number(r.quantite),
+        prixUnitaire: r.prix_unitaire === null ? null : Number(r.prix_unitaire),
+        cout: Number(r.cout),
+        date: r.date_reception,
+        provenance: r.provenance,
+      })),
+
+      alimentParJour: alimentParJour.rows.map((a) => ({
+        type: a.type_aliment,
+        date: a.date_saisie,
+        sacs: Number(a.sacs),
+        kg: Number(a.kg),
+      })),
+
+      produitsParJour: produitsParJour.rows.map((p) => ({
+        nom: nomStockAffiche(p.produit_id, p.nom) || "Sans nom",
+        produitId: p.produit_id,
+        unite: p.unite,
+        date: p.date_saisie,
+        quantite: Number(p.quantite),
       })),
 
       produitsUtilises: produitsUtilises.rows.map((p) => ({
