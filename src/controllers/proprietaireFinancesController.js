@@ -482,6 +482,20 @@ async function detailBilan(req, res) {
         pourcentage: bilan.taux_mortalite ? Number(bilan.taux_mortalite) : 0,
       },
 
+      // Vendus et restants : sans eux, le résultat d'une bande en cours
+      // est illisible (Mengué, 24 déc. 2026). On achète tout au début et
+      // on vend à la fin : à mi-vente, le chiffre est négatif alors que
+      // la bande se passe bien. Dire « 1 000 vendus, 3 000 restent à
+      // vendre » rend la perte provisoire compréhensible.
+      sujets: {
+        vendus: Number(bilan.vendus ?? 0),
+        restants:
+          Number(bilan.poussins_recus ?? 0) -
+          Number(bilan.morts_a_larrivee ?? 0) -
+          Number(bilan.morts ?? 0) -
+          Number(bilan.vendus ?? 0),
+      },
+
       programme: programme.rows.map((p) => ({
         nom: p.nom,
         type: p.type,
