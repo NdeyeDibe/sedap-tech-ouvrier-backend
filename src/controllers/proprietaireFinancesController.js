@@ -695,6 +695,47 @@ async function chargesMensuelles(req, res) {
  * Les catégories sont celles du bilan d'une bande, volontairement :
  * « Aliments » doit vouloir dire la même chose aux deux endroits.
  */
+/**
+ * Les ventes d'un mois, sous les trois formes qu'elles prennent.
+ *
+ * Une vente à la ferme est chiffrée tout de suite. Un ramassage part
+ * sans prix, et se chiffre ensuite client par client dans
+ * `ventes_details` — c'est là que vit l'argent d'un lot. Un lot pas
+ * encore détaillé n'a pas de recette, seulement des sujets en attente
+ * de prix.
+ *
+ * Les lignes de détail sont datées du jour du RAMASSAGE, pas du jour où
+ * le prix a été renseigné : sinon une vente de novembre chiffrée en
+ * décembre viendrait gonfler le mauvais mois.
+ *
+ * $1 = ferme, $2 = premier jour du mois.
+ */
+const VENTES_DU_MOIS = `
+  WITH ventes_du_mois AS (
+    SELECT v.nom_client, v.quantite, v.prix_unitaire, v.date_vente, v.bande_id,
+           (v.quantite * coalesce(v.prix_unitaire, 0)) AS montant,
+           pl.nom AS poulailler_nom, NULL::text AS ramasseur
+      FROM ventes v
+      JOIN bandes b ON b.id = v.bande_id
+      JOIN poulaillers pl ON pl.id = b.poulailler_id
+     WHERE pl.ferme_id = $1
+       AND v.type_vente = 'ferme'
+       AND v.date_vente >= $2::date
+       AND v.date_vente < ($2::date + interval '1 month')
+    UNION ALL
+    SELECT d.nom_client, d.quantite, d.prix_unitaire, v.date_vente, v.bande_id,
+           (d.quantite * d.prix_unitaire) AS montant,
+           pl.nom, v.nom_client
+      FROM ventes_details d
+      JOIN ventes v ON v.id = d.vente_id
+      JOIN bandes b ON b.id = v.bande_id
+      JOIN poulaillers pl ON pl.id = b.poulailler_id
+     WHERE pl.ferme_id = $1
+       AND v.date_vente >= $2::date
+       AND v.date_vente < ($2::date + interval '1 month')
+  )
+`;
+
 const CATEGORIE_DU_POSTE = {
   aliment: "Aliments",
   poussins: "Poussins",
@@ -729,31 +770,38 @@ async function financesDuMois(req, res) {
       investissements,
       bandes,
     ] = await Promise.all([
+        // UN RAMASSAGE RAPPORTE AUSSI (Mengué, 29 déc. 2026). Le lot part
+        // sans prix et se chiffre client par client, dans
+        // `ventes_details` : ne regarder que `ventes` comptait zéro sur
+        // un ramassage entièrement vendu et payé. Le bilan d'une bande
+        // le faisait déjà bien ; ce calcul-ci, non. Ma faute.
         pool.query(
-          `SELECT coalesce(sum(v.quantite * coalesce(v.prix_unitaire, 0)), 0) AS total,
+          `${VENTES_DU_MOIS}
+           SELECT coalesce(sum(montant), 0) AS total,
                   count(*) AS nombre,
-                  count(*) FILTER (WHERE v.prix_unitaire IS NULL) AS sans_prix
-             FROM ventes v
-             JOIN bandes b ON b.id = v.bande_id
-             JOIN poulaillers pl ON pl.id = b.poulailler_id
-            WHERE pl.ferme_id = $1
-              AND v.date_vente >= $2::date
-              AND v.date_vente < ($2::date + interval '1 month')`,
+                  -- Les lots partis sans prix : pas une recette, mais une
+                  -- recette qui manque. Les taire ferait passer un mois
+                  -- incomplet pour un mois maigre.
+                  (SELECT count(*)
+                     FROM ventes v
+                     JOIN bandes b ON b.id = v.bande_id
+                     JOIN poulaillers pl ON pl.id = b.poulailler_id
+                    WHERE pl.ferme_id = $1
+                      AND v.type_vente = 'ramassage'
+                      AND v.date_vente >= $2::date
+                      AND v.date_vente < ($2::date + interval '1 month')
+                      AND v.quantite > coalesce((SELECT sum(d.quantite)
+                                                   FROM ventes_details d
+                                                  WHERE d.vente_id = v.id), 0)) AS sans_prix
+             FROM ventes_du_mois`,
           [ferme.id, debut]
         ),
         // Le détail, pour l'onglet Recettes. Cinquante lignes suffisent :
         // au-delà, c'est le registre des ventes qu'il faut ouvrir.
         pool.query(
-          `SELECT v.nom_client, v.quantite, v.prix_unitaire, v.date_vente, v.bande_id,
-                  (v.quantite * coalesce(v.prix_unitaire, 0)) AS montant,
-                  pl.nom AS poulailler_nom
-             FROM ventes v
-             JOIN bandes b ON b.id = v.bande_id
-             JOIN poulaillers pl ON pl.id = b.poulailler_id
-            WHERE pl.ferme_id = $1
-              AND v.date_vente >= $2::date
-              AND v.date_vente < ($2::date + interval '1 month')
-            ORDER BY v.date_vente DESC
+          `${VENTES_DU_MOIS}
+           SELECT * FROM ventes_du_mois
+            ORDER BY date_vente DESC
             LIMIT 50`,
           [ferme.id, debut]
         ),
@@ -883,6 +931,8 @@ async function financesDuMois(req, res) {
           date: v.date_vente,
           bandeId: v.bande_id,
           poulailler: v.poulailler_nom,
+          // Le ramasseur par qui la vente est passée, s'il y en a un.
+          ramasseur: v.ramasseur,
         })),
       },
       // De quoi dire honnêtement « il manque des prix » plutôt que de
