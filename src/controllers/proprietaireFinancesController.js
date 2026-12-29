@@ -477,9 +477,18 @@ async function detailBilan(req, res) {
     // Loyer, bâtiment, matériel : ce que la bande porte des charges de
     // la ferme (16 déc. 2026). Détaillé, parce qu'un total sans ses
     // lignes ne se vérifie pas.
+    // Les dépenses saisies à la main (déplumage, glace, transport)
+    // passent par la même vue : on leur ajoute l'heure de saisie et son
+    // auteur, que les charges calculées n'ont pas (Ndeye, 29 déc. 2026).
     const charges = await pool.query(
-      `SELECT origine, type, nom, montant FROM charges_bandes
-        WHERE bande_id = $1 ORDER BY type, nom`,
+      `SELECT c.origine, c.type, c.nom, c.montant,
+              f.cree_le,
+              CASE WHEN c.origine = 'frais'
+                   THEN f.saisi_par_ouvrier_id IS NOT NULL END AS par_le_responsable
+         FROM charges_bandes c
+         LEFT JOIN frais f ON c.origine = 'frais' AND f.id = c.source_id
+        WHERE c.bande_id = $1
+        ORDER BY c.origine, c.type, c.nom`,
       [bandeId]
     );
 
@@ -500,9 +509,12 @@ async function detailBilan(req, res) {
       // investissement. Le bénéfice, lui, les déduit comme le reste.
       chargesFerme: Number(bilan.total_charges_ferme ?? 0),
       detailChargesFerme: charges.rows.map((c) => ({
+        origine: c.origine,
         type: c.type,
         nom: c.nom,
         montant: Number(c.montant),
+        creeLe: c.cree_le,
+        parLeResponsable: c.par_le_responsable,
       })),
       sujetsSansPrix: Number(bilan.sujets_sans_prix),
       // Réceptions sans prix : le total des dépenses est incomplet tant
