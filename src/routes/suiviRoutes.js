@@ -11,12 +11,18 @@ const {
   corrigerProduitUtilise,
 } = require("../controllers/suiviController");
 const { enregistrerUnePesee } = require("../controllers/peseeController");
+const { ajouterDepense, listerDepenses } = require("../controllers/depenseController");
 
 router.use(verifierToken);
 // Barrage de paiement : aucune écriture tant que la facture de la
 // bande en cours est verrouillée (services/verrou.js).
 router.use(exigerPoulaillerOuvert);
 router.use(verifierProprietaireBande);
+
+// Déplumage, glace, transport : les dépenses que le responsable engage
+// sur place le jour de la vente (Mengué, 29 déc. 2026).
+router.post("/depenses", ajouterDepense);
+router.get("/depenses", listerDepenses);
 
 router.post("/vaccinations", enregistrerVaccination);
 router.post("/traitements", enregistrerTraitement);
