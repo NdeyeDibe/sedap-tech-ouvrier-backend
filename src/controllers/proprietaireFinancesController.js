@@ -1,5 +1,5 @@
 const pool = require("../db/pool");
-const { REQUETE_PROGRAMME } = require("./proprietaireController");
+const { REQUETE_PROGRAMME, REQUETE_STOCK } = require("./proprietaireController");
 const { correctionLisible, ACTIONS_VISIBLES } = require("../utils/corrections");
 const { nomStockAffiche } = require("../utils/nomsStock");
 const { icaDeLaBande, dernierIcDeLaBande } = require("../services/icaBande");
@@ -159,6 +159,12 @@ async function uneBande(req, res) {
     const { rows } = await pool.query(
       `SELECT bb.*, pl.nom AS poulailler_nom,
               b.poussins_recus, b.morts_a_larrivee, b.souche,
+              -- SANS CE CHAMP, PAS D'INDICE : le calcul part du poids des
+              -- poussins à la réception, et il n'est pas dans la vue des
+              -- bilans. Oublié ici le 17 déc., l'écran affichait donc
+              -- toujours « — », quelles que soient les pesées faites
+              -- (trouvé le 29 déc. 2026).
+              b.poids_reception_g,
               (current_date - bb.date_debut::date + 1) AS jour_actuel,
               -- La dernière pesée connue : c'est le poids que le
               -- propriétaire cite au téléphone quand on lui demande où
@@ -194,7 +200,13 @@ async function uneBande(req, res) {
 
     // Le programme part avec la bande : l'écran Santé et vaccination lit
     // la même réponse plutôt que de redemander au serveur.
-    const programme = await pool.query(REQUETE_PROGRAMME, [b.bande_id]);
+    const [programme, stock] = await Promise.all([
+      pool.query(REQUETE_PROGRAMME, [b.bande_id]),
+      // Le stock restant appartient au POULAILLER, pas à la bande — mais
+      // c'est la bande en cours qui le consomme, et c'est donc depuis
+      // elle qu'on vient le voir (Mengué, 29 déc. 2026).
+      pool.query(REQUETE_STOCK, [b.poulailler_id]),
+    ]);
 
     const vivants =
       Number(b.poussins_recus) - Number(b.morts_a_larrivee ?? 0) -
@@ -221,6 +233,13 @@ async function uneBande(req, res) {
       ic: b.statut === "terminee" ? null : await dernierIcDeLaBande(pool, b),
       dernierePesee: b.derniere_pesee,
       croissanceGParJour: croissanceEntrePesees(b.deux_pesees),
+      stock: stock.rows.map((p) => ({
+        produit: p.produit_id,
+        variante: p.variante_id,
+        nom: nomStockAffiche(p.produit_id, p.nom),
+        unite: p.unite,
+        quantite: Number(p.quantite),
+      })),
       actesTotal: Number(b.actes_total),
       actesEnRetard: Number(b.actes_en_retard),
       beneficeNet: Number(b.benefice_net),
