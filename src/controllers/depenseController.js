@@ -27,7 +27,11 @@ const CATEGORIES = {
   conditionnement: "Conditionnement et emballage",
   glace: "Glace",
   transport: "Transport et livraison",
-  main_oeuvre_ponctuelle: "Main-d'œuvre ponctuelle",
+  // « Prestation » (mot choisi par Ndeye, 29 déc. 2026) : les bras
+  // qu'on appelle pour une journée — attraper et charger les poulets au
+  // ramassage, nettoyer le bâtiment entre deux bandes. Rien à voir avec
+  // le personnel déclaré, payé au mois dans Finance.
+  prestation: "Prestation",
   autre: "Autre dépense",
 };
 
@@ -71,7 +75,8 @@ async function ajouterDepense(req, res) {
          (ferme_id, poulailler_id, bande_id, description, montant,
           date_depense, categorie, saisi_par_ouvrier_id)
        VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, $6, $7)
-       RETURNING id, description, montant, date_depense, categorie`,
+       RETURNING id, description, montant, date_depense, categorie, cree_le,
+                 true AS par_le_responsable`,
       [
         contexte[0].ferme_id,
         contexte[0].poulailler_id,
@@ -95,11 +100,11 @@ async function ajouterDepense(req, res) {
 async function listerDepenses(req, res) {
   try {
     const { rows } = await pool.query(
-      `SELECT id, description, montant, date_depense, categorie,
+      `SELECT id, description, montant, date_depense, categorie, cree_le,
               saisi_par_ouvrier_id IS NOT NULL AS par_le_responsable
          FROM frais
         WHERE bande_id = $1
-        ORDER BY date_depense DESC, id DESC`,
+        ORDER BY cree_le DESC`,
       [req.params.bandeId]
     );
 
@@ -122,6 +127,11 @@ function enveloppe(ligne) {
     description: ligne.description,
     montant: Number(ligne.montant),
     date: ligne.date_depense,
+    // L'heure exacte de la saisie, pas seulement le jour : quand deux
+    // personnes saisissent la même dépense à dix minutes d'écart, c'est
+    // la minute qui permet de dire laquelle est le doublon (Ndeye,
+    // 29 déc. 2026).
+    creeLe: ligne.cree_le,
     parLeResponsable: ligne.par_le_responsable ?? true,
   };
 }
