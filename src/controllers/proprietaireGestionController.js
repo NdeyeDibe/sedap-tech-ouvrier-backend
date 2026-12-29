@@ -330,7 +330,7 @@ async function retirerOuvrier(req, res) {
 // ------------------------------------------------------------- frais
 
 async function ajouterFrais(req, res) {
-  const { description, montant, date, poulaillerId } = req.body;
+  const { description, montant, date, poulaillerId, categorie } = req.body;
 
   if (!description || !String(description).trim()) {
     return res.status(400).json({ erreur: "Description requise." });
@@ -346,17 +346,39 @@ async function ajouterFrais(req, res) {
     const ferme = await fermeDu(req.utilisateur.id);
     if (!ferme) return res.status(404).json({ erreur: "Aucune ferme." });
 
+    // RATTACHER À LA BANDE EN COURS (Ndeye, 29 déc. 2026). Un déplumage
+    // ou un transport saisi sur un poulailler précis appartient à la
+    // bande qui y tourne : c'est son bilan qui doit le porter, et c'est
+    // aussi la seule façon de voir côté responsable que le propriétaire
+    // a déjà saisi la même dépense. Sans poulailler, la dépense reste
+    // au niveau de la ferme — l'eau et l'électricité ne se rattachent
+    // à aucune bande.
+    let bandeId = null;
+    if (poulaillerId) {
+      const { rows: active } = await pool.query(
+        `SELECT b.id FROM bandes b
+          JOIN poulaillers pl ON pl.id = b.poulailler_id
+         WHERE pl.id = $1 AND pl.ferme_id = $2 AND b.date_fin IS NULL
+         ORDER BY b.date_debut DESC LIMIT 1`,
+        [poulaillerId, ferme.id]
+      );
+      bandeId = active[0]?.id ?? null;
+    }
+
     const { rows } = await pool.query(
       `INSERT INTO frais
-         (ferme_id, poulailler_id, description, montant, date_depense, saisi_par)
-       VALUES ($1, $2, $3, $4, $5, $6)
+         (ferme_id, poulailler_id, bande_id, description, montant,
+          date_depense, categorie, saisi_par)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id, date_depense`,
       [
         ferme.id,
         poulaillerId || null,
+        bandeId,
         String(description).trim(),
         montant,
         date,
+        String(categorie ?? "").trim() || null,
         req.utilisateur.id,
       ]
     );

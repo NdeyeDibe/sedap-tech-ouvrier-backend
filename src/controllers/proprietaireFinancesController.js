@@ -336,6 +336,7 @@ async function detailBilan(req, res) {
       receptionsDetail,
       alimentParJour,
       produitsParJour,
+      autresDepenses,
     ] = await Promise.all([
       pool.query(
         // Les poussins ont leur propre ligne en tête du bilan (reception).
@@ -452,6 +453,20 @@ async function detailBilan(req, res) {
           ORDER BY 1, pu.date_saisie`,
         [bandeId]
       ),
+
+      // Déplumage, glace, transport : les dépenses engagées pour cette
+      // bande, avec l'heure et l'auteur. Le propriétaire doit les voir
+      // comme le responsable les voit, sinon aucun des deux ne peut
+      // repérer qu'ils ont saisi la même chose (Ndeye, 29 déc. 2026).
+      pool.query(
+        `SELECT f.id, f.description, f.montant, f.date_depense, f.categorie,
+                f.cree_le,
+                f.saisi_par_ouvrier_id IS NOT NULL AS par_le_responsable
+           FROM frais f
+          WHERE f.bande_id = $1
+          ORDER BY f.cree_le DESC`,
+        [bandeId]
+      ),
     ]);
 
     // Le même indice que celui de SEDAP, par le même service : le
@@ -561,6 +576,16 @@ async function detailBilan(req, res) {
         unite: p.unite,
         date: p.date_saisie,
         quantite: Number(p.quantite),
+      })),
+
+      autresDepenses: autresDepenses.rows.map((d) => ({
+        id: d.id,
+        description: d.description,
+        categorie: d.categorie,
+        montant: Number(d.montant),
+        date: d.date_depense,
+        creeLe: d.cree_le,
+        parLeResponsable: d.par_le_responsable,
       })),
 
       produitsUtilises: produitsUtilises.rows.map((p) => ({
